@@ -118,3 +118,7 @@ repo sync
 	| imx-image-core | core image with basic graphics and no multimedia |
 	| imx-image-multimedia | image with multimedia and graphics |
 	| imx-image-full | image with multimedia and machine learning and Qt |
+
+## Note: If compilation fails during the linux-libc-headers do_package task, downgrade the host tar package to 1.34+dfsg-1build3 and rebuild:
+	sudo apt install tar=1.34+dfsg-1build3
+See NXP Community Discussion for details (https://community.nxp.com/t5/S32G/Compilation-failure-occurs-with-BSP46-paired-with-linux-libc/m-p/2394142#M16601)
