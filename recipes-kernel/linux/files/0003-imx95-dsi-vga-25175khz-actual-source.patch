@@ -1,0 +1,24 @@
+From: OpenAI <noreply@openai.com>
+Subject: [PATCH] drm: bridge: imx95-mipi-dsi: accept 25.175 MHz VGA mode
+
+The EDID VGA mode uses a 25.175 MHz pixel clock, which was
+filtered by the fixed DSI clock allow-list. Permit that mode
+for further PHY and clock validation. This does not guarantee
+that the pixel clock can be generated at modeset time.
+
+Upstream-Status: Pending
+
+---
+--- a/drivers/gpu/drm/bridge/imx/imx95-mipi-dsi.c
++++ b/drivers/gpu/drm/bridge/imx/imx95-mipi-dsi.c
+@@ -878,9 +878,9 @@
+ 			 * dsi->clk_pixel, we have to validate mode against
+ 			 * magic mode clock rates.
+ 			 */
+ 			if (mode->clock != 297000 && mode->clock != 148500 &&
+-			    mode->clock != 74250)
++			    mode->clock != 74250 && mode->clock != 25175)
+ 				return MODE_NOCLOCK;
+ 
+ 			break;
+ 		}

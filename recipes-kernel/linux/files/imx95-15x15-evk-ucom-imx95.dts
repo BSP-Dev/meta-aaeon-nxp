@@ -1,0 +1,611 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Copyright 2025 NXP
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/interrupt-controller/irq.h>
+#include "imx95-15x15-evk.dts"
+
+/* NXP LF-6.18.37 triple-display routing reference:
+ * PL0 -> LDB CH0 (master for the two LVDS PHYs)
+ * PL1 -> MIPI-DSI -> LT9611UXD
+ * The LVDS odd/even pixel arrangement still requires hardware validation.
+ */
+/delete-node/ &mipi_dsi_to_display_pixel_link0;
+/delete-node/ &display_pixel_link0_to_mipi_dsi;
+/delete-node/ &display_pixel_link1_to_ldb_ch1;
+/delete-node/ &ldb_ch1_to_display_pixel_link1;
+
+/ {
+    /delete-node/ regulator-can2-stby;
+    
+    aliases {
+        rtc0 = &pcf85063;
+        serial5 = &lpuart6; // SER0
+        /delete-property/ ethernet0;
+    };
+
+    sound-hdmi {
+        compatible = "simple-audio-card";
+        simple-audio-card,name = "imx95-lt9611uxd";
+        simple-audio-card,format = "i2s";
+        simple-audio-card,bitclock-master = <&hdmi_sai3>;
+        simple-audio-card,frame-master = <&hdmi_sai3>;
+
+        simple-audio-card,codec {
+            sound-dai = <&lt9611uxd 0>;
+        };
+
+        hdmi_sai3: simple-audio-card,cpu {
+            sound-dai = <&sai3>;
+        };
+    };
+
+    sound-tlv320-codc {
+        compatible = "simple-audio-card";
+        simple-audio-card,name = "tlv320-codec";
+        simple-audio-card,format = "i2s";
+        simple-audio-card,bitclock-master = <&aic3106_cpu>;
+        simple-audio-card,frame-master = <&aic3106_cpu>;
+        simple-audio-card,mclk-fs = <256>;
+        simple-audio-card,widgets =
+        "Microphone", "Mic Jack";
+        simple-audio-card,routing =
+        "MIC3L", "Mic Jack",
+        "MIC3R", "Mic Jack",
+        "Mic Jack", "Mic Bias";
+        status = "okay";
+        
+        aic3106_cpu: simple-audio-card,cpu {
+            sound-dai = <&sai1>;
+        };
+
+        simple-audio-card,codec {
+            sound-dai = <&tlv320aic3106>;
+
+            /* MCLK from SAI1 */
+            clocks = <&scmi_clk IMX95_CLK_SAI1>;
+            system-clock-fixed;
+        };
+    };
+
+    reg_lvds_vdd_en: regulator-lvds-vdden {
+        compatible = "regulator-fixed";
+        regulator-always-on;
+        pinctrl-0 = <&pinctrl_lvds_vdd_en>;
+        pinctrl-names = "default";
+        regulator-max-microvolt = <3300000>;
+		regulator-min-microvolt = <3300000>;
+        regulator-name = "lvds-vdd-en";
+        gpio = <&gpio3 22 GPIO_ACTIVE_HIGH>;
+        enable-active-high;
+    };
+
+    panel_g156hce: panel-g156hce-lvds {
+        compatible = "innolux,g156hce-l01";
+        backlight = <&backlight_g156hce>;
+        status = "okay";
+
+        ports {
+            #address-cells = <1>;
+            #size-cells = <0>;
+
+            /* LVDS0: Odd pixels */
+            port@0 {
+                reg = <0>;
+                dual-lvds-odd-pixels;
+                panel_lvds0_in: endpoint {
+                    remote-endpoint = <&lvds0_out>;
+                };
+            };
+
+            /* LVDS1: Even pixels */
+            port@1 {
+                reg = <1>;
+                dual-lvds-even-pixels;
+                panel_lvds1_in: endpoint {
+                    remote-endpoint = <&lvds1_out>;
+                };
+            };
+        };
+    };
+
+    backlight_g156hce: backlight-g156hce {
+        compatible = "pwm-backlight";
+        pwms = <&tpm3 3 5000000 0>;
+        power-supply = <&reg_lvds_vdd_en>;
+        brightness-levels = <
+            0 16 32 64 96 128 160 192 224 255
+        >;
+        default-brightness-level = <5>;
+        pinctrl-names = "default";
+        pinctrl-0 = <&pinctrl_lvds_bk_en>;
+        enable-gpios = <&gpio3 21 GPIO_ACTIVE_HIGH>;
+        status = "okay";
+    };
+
+    sound-bt-sco {
+    status = "disabled";
+    };
+
+    sound-wm8962 {
+        status = "disabled";
+    };
+
+    sound-xcvr {
+        status = "disabled";
+    };
+
+    sound-micfil {
+        status = "disabled";
+    };
+};
+
+&reg_usb_vbus {
+    /delete-property/ gpio;
+    /delete-property/ enable-active-high;
+    regulator-always-on;
+};
+
+&display_pixel_link {
+	status = "okay";
+};
+
+// LVDS (Dual-Channel)
+&ldb {
+    assigned-clocks = <&scmi_clk IMX95_CLK_LDBPLL_VCO>,
+                      <&scmi_clk IMX95_CLK_LDBPLL>;
+    /*
+     * Target pixel clock: 141.86 MHz
+     * LDBPLL_VCO = 3972.08 MHz
+     * LDBPLL     =  993.02 MHz
+     * LDBPLL / 7 =  141.86 MHz
+     */
+    assigned-clock-rates = <3972080000>, <993020000>;
+    #address-cells = <1>;
+	#size-cells = <0>;
+    status = "okay";
+
+    /* LVDS0 */
+    channel@0 {
+        #address-cells = <1>;
+		#size-cells = <0>;
+        reg = <0>;
+        status = "okay";
+
+        port@1 {
+            reg = <1>;
+
+            lvds0_out: endpoint {
+                remote-endpoint = <&panel_lvds0_in>;
+            };
+        };
+    };
+
+    /* LVDS1 */
+    channel@1 {
+        #address-cells = <1>;
+		#size-cells = <0>;
+		reg = <1>;
+        status = "okay";
+
+        port@1 {
+            reg = <1>;
+
+            lvds1_out: endpoint {
+                remote-endpoint = <&panel_lvds1_in>;
+            };
+        };
+    };
+};
+
+&pixel_interleaver {
+	#address-cells = <1>;
+	#size-cells = <0>;
+    /delete-property/ nxp,pixel-interleaving-stream-id;
+	status = "okay";
+
+	/* Dual-channel LVDS */
+    channel@0 {
+        reg = <0>;
+        status = "okay";
+    };
+
+    /* MIPI-DSI */
+    channel@1 {
+        reg = <1>;
+        status = "okay";
+    };
+};
+
+&ldb0_phy {
+    status = "okay";
+};
+
+&ldb1_phy {
+    status = "okay";
+};
+
+&usdhc3 {
+    status = "disabled";
+};
+
+// CAN-BUS
+&flexcan1 {
+    pinctrl-0 = <&pinctrl_flexcan1>;
+    pinctrl-names = "default";
+    status = "okay";
+};
+
+&flexcan2 {
+    /delete-property/ xceiver-supply;
+};
+
+&micfil {
+    status = "disabled";
+};
+
+// SPI3 (TPM)
+&lpspi3 {
+    pinctrl-names = "default";
+    pinctrl-0 = <&pinctrl_lpspi3>;
+    cs-gpios = <&gpio2 8 GPIO_ACTIVE_LOW>;
+    status = "okay";
+
+    tpm: npct764@0 {
+        reg = <0>;
+        compatible = "tcg,tpm_tis-spi";
+        spi-max-frequency = <1000000>;
+
+        pinctrl-names = "default";
+        pinctrl-0 = <&pinctrl_tpm>;
+        /* NPCT764 Pin18: PIRQ# */
+        interrupt-parent = <&gpio5>;
+        interrupts = <10 IRQ_TYPE_LEVEL_LOW>;
+        /* NPCT764 Pin17: RLTRST# */
+        reset-gpios = <&gpio4 28 GPIO_ACTIVE_LOW>;
+    };
+};
+
+// SPI8 (SPI0)
+&lpspi8 {
+    pinctrl-names = "default";
+    pinctrl-0 = <&pinctrl_lpspi8>;
+    cs-gpios = <&gpio2 12 GPIO_ACTIVE_LOW>;
+    status = "okay";
+
+    spidev0: spi@0 {
+        compatible = "rohm,dh2228fv";
+        reg = <0>;
+        spi-max-frequency = <1000000>;
+        status = "okay";
+    };
+};
+
+// Ethernet
+// &ethphy0 {
+//     reset-gpios = <&gpio5 2 GPIO_ACTIVE_LOW>;
+// };
+
+&enetc_port0 {
+    /delete-property/ phy-handle;
+    status = "disabled";
+};
+
+&netc_emdio {
+    /delete-node/ ethernet-phy@1;
+};
+
+&ethphy1 {
+    reset-gpios = <&gpio5 3 GPIO_ACTIVE_LOW>;
+};
+
+// USB3
+&usb3_dwc3 {
+    /delete-property/ usb-role-switch;
+    /delete-property/ role-switch-default-mode;
+    /delete-property/ adp-disable;
+    /delete-property/ hnp-disable;
+    /delete-property/ srp-disable;
+    dr_mode = "host";
+
+    /delete-node/ port;
+};
+
+&usb3_phy {
+    /delete-property/ orientation-switch;
+    /delete-node/ port;
+};
+
+// SER0
+&lpuart6 {
+    pinctrl-0 = <&pinctrl_uart6>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+// SER1 (lpuart1)
+// SER2 (lpuart5)
+&lpuart5 {
+    /delete-node/ bluetooth;
+};
+
+// SER3 (lpuart2)
+&lpuart2 {
+    status = "disabled";
+};
+
+// I2C
+&lpi2c1 {
+    clock-frequency = <400000>;
+    pinctrl-0 = <&pinctrl_lpi2c1>;
+    pinctrl-names = "default";
+    status = "disabled";
+};
+
+&lpi2c2 {
+    gpio@22 {
+        /delete-property/ pinctrl-0;
+        /delete-property/ pinctrl-names;
+    };
+
+    baseboard_eeprom: eeprom@50 {
+        compatible = "atmel,24c32";
+        label = "EC24C32TNM1GR";
+        reg = <0x50>;
+        pagesize = <32>;
+        size = <4096>;
+        address-width = <16>;
+        num-addresses = <1>;
+        status = "okay";
+    };
+};
+
+&lpi2c3 {
+    /delete-node/ tcpc@50;
+    /delete-node/ led-controller@62;
+
+    pcf85063: rtc@51 {
+        compatible = "nxp,pcf85063";
+        reg = <0x51>;
+    };
+
+    lt9611uxd: hdmi@41 {
+        compatible = "lontium,lt9611uxd";
+        reg = <0x41>;
+        #sound-dai-cells = <1>;
+        reset-gpios = <&gpio5 2 GPIO_ACTIVE_HIGH>;
+        interrupts-extended = <&gpio4 29 IRQ_TYPE_EDGE_FALLING>;
+        status = "okay";
+
+        pinctrl-names = "default";
+        pinctrl-0 = <&pinctrl_lt9611uxd_pins>;
+
+        ports  {
+            #address-cells = <1>;
+			#size-cells = <0>;
+
+            port@0 {
+                reg = <0>;
+
+                lt9611uxd_to_dsi: endpoint {
+                    remote-endpoint = <&dsi_to_lt9611uxd>;
+                };
+            };
+        };
+    };
+
+    tlv320aic3106: codec@1b {
+        #sound-dai-cells = <0>;
+        compatible = "ti,tlv320aic3106";
+        reg = <0x1b>;
+        pinctrl-names = "default";
+        pinctrl-0 = <&pinctrl_tlv320_rst>;
+        ai3x-micbias-vg = <1>;
+        reset-gpios = <&gpio2 29 GPIO_ACTIVE_LOW>;
+        status = "okay";
+    };
+
+};
+
+&sai1 {
+    pinctrl-0 = <&pinctrl_sai1>;
+    pinctrl-names = "default";
+    status = "okay";
+};
+
+&lpi2c5 {
+    clock-frequency = <400000>;
+	pinctrl-0 = <&pinctrl_lpi2c5>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&lpi2c6 {
+    status = "disabled";
+};
+
+&xcvr {
+    status = "disabled";
+};
+
+&dpu {
+	assigned-clocks = <&scmi_clk IMX95_CLK_DISP1PIX>,
+			  <&scmi_clk IMX95_CLK_VIDEOPLL1_VCO>,
+			  <&scmi_clk IMX95_CLK_VIDEOPLL1>;
+	assigned-clock-parents = <&scmi_clk IMX95_CLK_VIDEOPLL1>;
+	assigned-clock-rates = <0>, <2673000000>, <297000000>;
+};
+
+// DSI to HDMI (LT9611UXD)
+&mipi_dsi {
+	status = "okay";
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@1 {
+			reg = <1>;
+
+			dsi_to_lt9611uxd: endpoint {
+				remote-endpoint = <&lt9611uxd_to_dsi>;
+			};
+		};
+	};
+};
+
+// PCIe
+&pcie0 {
+    reset-gpio = <&gpio5 6 GPIO_ACTIVE_LOW>;
+    host-wake-gpio = <&gpio5 5 GPIO_ACTIVE_LOW>;
+    /delete-property/ vpcie-supply;
+    status = "okay";
+};
+
+// Pinctrl
+&scmi_iomuxc {
+    pinctrl_gpios: gpiosgrp {
+        fsl,pins = <
+            IMX95_PAD_GPIO_IO18__GPIO2_IO_BIT18     0x51e
+            IMX95_PAD_GPIO_IO19__GPIO2_IO_BIT19     0x51e
+            IMX95_PAD_GPIO_IO20__GPIO2_IO_BIT20     0x51e
+            IMX95_PAD_GPIO_IO28__GPIO2_IO_BIT28     0x51e
+            // IMX95_PAD_GPIO_IO29__GPIO2_IO_BIT29     0x51e
+            IMX95_PAD_GPIO_IO30__GPIO2_IO_BIT30     0x51e
+            IMX95_PAD_GPIO_IO31__GPIO2_IO_BIT31     0x51e
+            IMX95_PAD_XSPI1_DATA4__GPIO5_IO_BIT4    0x51e
+            IMX95_PAD_GPIO_IO33__GPIO5_IO_BIT13     0x51e
+            IMX95_PAD_GPIO_IO34__GPIO5_IO_BIT14     0x51e
+            IMX95_PAD_XSPI1_DQS__GPIO5_IO_BIT8      0x51e
+        >;
+    };
+
+    pinctrl_tlv320_rst: codec-rst {
+        fsl,pins = <
+            IMX95_PAD_GPIO_IO29__GPIO2_IO_BIT29     0x31e
+        >;
+    };
+
+    pinctrl_lvds_bk_en: lvds-bk-en {
+        fsl,pins = <
+            IMX95_PAD_SD3_CMD__GPIO3_IO_BIT21       0x31e
+        >;
+    };
+
+    pinctrl_lvds_vdd_en: lvds-vdd-en {
+        fsl,pins = <
+            IMX95_PAD_SD3_DATA0__GPIO3_IO_BIT22     0x31e
+        >;
+    };
+
+    pinctrl_lt9611uxd_pins: lt9611uxdgrp {
+        fsl,pins = <
+            IMX95_PAD_XSPI1_DATA2__GPIO5_IO_BIT2    0x31e
+        >;
+    };
+
+    pinctrl_ethphy1_reset: ethphy1resetgrp {
+        fsl,pins = <
+            IMX95_PAD_XSPI1_DATA3__GPIO5_IO_BIT3    0x31e
+        >;
+    };
+
+    pinctrl_uart6: uart6grp {
+        fsl,pins = <
+            IMX95_PAD_GPIO_IO04__LPUART6_TX     0x31e
+            IMX95_PAD_GPIO_IO05__LPUART6_RX     0x31e
+            IMX95_PAD_GPIO_IO06__LPUART6_CTS_B  0x31e
+            IMX95_PAD_GPIO_IO07__LPUART6_RTS_B  0x31e
+        >;
+    };
+
+    pinctrl_lpi2c5: lpi2c5grp {
+		fsl,pins = <
+			IMX95_PAD_GPIO_IO22__LPI2C5_SDA				0x40000b9e
+			IMX95_PAD_GPIO_IO23__LPI2C5_SCL				0x40000b9e
+		>;
+	};
+
+    pinctrl_flexcan1: flexcan1grp {
+        fsl,pins = <
+            IMX95_PAD_PDM_CLK__AONMIX_TOP_CAN1_TX           0x39e
+            IMX95_PAD_PDM_BIT_STREAM0__AONMIX_TOP_CAN1_RX   0x39e
+        >;
+    };
+
+    pinctrl_lpspi3: lpspi3grp {
+        fsl,pins = <
+            IMX95_PAD_GPIO_IO08__GPIO2_IO_BIT8	0x39e
+			IMX95_PAD_GPIO_IO09__LPSPI3_SIN		0x39e
+			IMX95_PAD_GPIO_IO10__LPSPI3_SOUT	0x39e
+			IMX95_PAD_GPIO_IO11__LPSPI3_SCK		0x39e
+        >;
+    };
+
+    pinctrl_lpspi8: lpspi8grp {
+        fsl,pins = <
+            IMX95_PAD_GPIO_IO12__GPIO2_IO_BIT12	0x39e
+			IMX95_PAD_GPIO_IO13__LPSPI8_SIN		0x39e
+			IMX95_PAD_GPIO_IO14__LPSPI8_SOUT	0x39e
+			IMX95_PAD_GPIO_IO15__LPSPI8_SCK		0x39e
+        >;
+    };
+
+    pinctrl_tpm: tpmgrp {
+        fsl,pins = <
+            IMX95_PAD_XSPI1_SS0_B__GPIO5_IO_BIT10   0x39e
+            IMX95_PAD_CCM_CLKO3__GPIO4_IO_BIT28     0x39e
+        >;
+    };
+};
+
+&pinctrl_sai1 {
+    fsl,pins = <
+         /* MCLK: UART2_RXD -> SAI1_MCLK */
+        IMX95_PAD_UART2_RXD__AONMIX_TOP_SAI1_MCLK 0x31e
+        /* I2S */
+        IMX95_PAD_SAI1_RXD0__AONMIX_TOP_SAI1_RX_DATA_BIT0	0x31e
+        IMX95_PAD_SAI1_TXC__AONMIX_TOP_SAI1_TX_BCLK		0x31e
+        IMX95_PAD_SAI1_TXFS__AONMIX_TOP_SAI1_TX_SYNC		0x31e
+        IMX95_PAD_SAI1_TXD0__AONMIX_TOP_SAI1_TX_DATA_BIT0	0x31e
+    >;
+};
+
+&pinctrl_sai3 {
+    fsl,pins = <
+        IMX95_PAD_GPIO_IO17__SAI3_MCLK				0x31e
+        IMX95_PAD_GPIO_IO16__SAI3_TX_BCLK			0x31e
+        IMX95_PAD_GPIO_IO26__SAI3_TX_SYNC			0x31e
+        IMX95_PAD_GPIO_IO21__SAI3_TX_DATA_BIT0      0x31e
+    >;
+};
+
+&pinctrl_tpm3 {
+    fsl,pins = <
+        IMX95_PAD_GPIO_IO24__TPM3_CH3			0x51e
+    >;
+};
+
+&pinctrl_lpi2c3 {
+    fsl,pins = <
+        IMX95_PAD_GPIO_IO00__LPI2C3_SDA				0x40000b9e
+        IMX95_PAD_GPIO_IO01__LPI2C3_SCL				0x40000b9e
+    >;
+};
+
+&pinctrl_lpi2c4 {
+    fsl,pins = <
+        IMX95_PAD_GPIO_IO02__LPI2C4_SDA				0x40000b9e
+        IMX95_PAD_GPIO_IO03__LPI2C4_SCL				0x40000b9e
+    >;
+};
+
+&pinctrl_pcie0 {
+    fsl,pins = <
+        IMX95_PAD_GPIO_IO32__HSIOMIX_TOP_PCIE1_CLKREQ_B		0x40000b1e
+        IMX95_PAD_XSPI1_DATA5__GPIO5_IO_BIT5            0x31e
+        IMX95_PAD_XSPI1_DATA6__GPIO5_IO_BIT6			0x31e
+    >;
+};

@@ -1,0 +1,15 @@
+Upstream-Status: Inappropriate [configuration]
+
+diff --git a/include/configs/imx95_evk.h b/include/configs/imx95_evk.h
+index 2de348a1a76..eaf82d6dd99 100644
+--- a/include/configs/imx95_evk.h
++++ b/include/configs/imx95_evk.h
+@@ -18,7 +18,7 @@
+ 
+ #define PHYS_SDRAM_SIZE			0x70000000 /* 2GB - 256MB DDR */
+ #ifdef CONFIG_TARGET_IMX95_15X15_EVK
+-#define PHYS_SDRAM_2_SIZE		0x180000000 /* 6GB (Totally 8GB) */
++#define PHYS_SDRAM_2_SIZE		0x380000000 /* 14GB (Totally 16GB) */
+ #else
+ #define PHYS_SDRAM_2_SIZE		0x380000000 /* 14GB (Totally 16GB) */
+ #endif

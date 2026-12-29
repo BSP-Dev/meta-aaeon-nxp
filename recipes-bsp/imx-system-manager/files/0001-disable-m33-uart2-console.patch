@@ -1,0 +1,36 @@
+Upstream-Status: Inappropriate [configuration]
+
+diff --git a/boards/hardware_init.c b/boards/hardware_init.c
+index 4c7400f..a3eed2c 100755
+--- a/boards/hardware_init.c
++++ b/boards/hardware_init.c
+@@ -19,7 +19,8 @@ void BOARD_InitHardware(void)
+     /* coverity[misra_c_2012_rule_2_2_violation] */
+     BOARD_InitPins();
+     /* coverity[misra_c_2012_rule_2_2_violation] */
+-    BOARD_InitDebugConsole();
++    /* Disabled: M33 LPUART2 debug console */
++    // BOARD_InitDebugConsole();
+     BOARD_InitHandlers();
+     BOARD_InitTimers();
+     /* coverity[misra_c_2012_rule_2_2_violation] */
+diff --git a/boards/mcimx95evk/pin_mux.c b/boards/mcimx95evk/pin_mux.c
+index d98df87..35c482b 100755
+--- a/boards/mcimx95evk/pin_mux.c
++++ b/boards/mcimx95evk/pin_mux.c
+@@ -24,11 +24,11 @@ void BOARD_InitPins(void)
+     IOMUXC_SetPinConfig(IOMUXC_PAD_UART1_TXD__LPUART1_TX, IOMUXC_PAD_DSE(0xFU));
+ #elif (BOARD_DEBUG_UART_INSTANCE == 2U)
+     /* Configure LPUART 2 */
+-    IOMUXC_SetPinMux(IOMUXC_PAD_UART2_RXD__LPUART2_RX, 0);
+-    IOMUXC_SetPinConfig(IOMUXC_PAD_UART2_RXD__LPUART2_RX, IOMUXC_PAD_PD(1U));
++    // IOMUXC_SetPinMux(IOMUXC_PAD_UART2_RXD__LPUART2_RX, 0);
++    // IOMUXC_SetPinConfig(IOMUXC_PAD_UART2_RXD__LPUART2_RX, IOMUXC_PAD_PD(1U));
+ 
+-    IOMUXC_SetPinMux(IOMUXC_PAD_UART2_TXD__LPUART2_TX, 0);
+-    IOMUXC_SetPinConfig(IOMUXC_PAD_UART2_TXD__LPUART2_TX, IOMUXC_PAD_DSE(0xFU));
++    // IOMUXC_SetPinMux(IOMUXC_PAD_UART2_TXD__LPUART2_TX, 0);
++    // IOMUXC_SetPinConfig(IOMUXC_PAD_UART2_TXD__LPUART2_TX, IOMUXC_PAD_DSE(0xFU));
+ #endif
+ 
+ #if (BOARD_I2C_INSTANCE == 1U)

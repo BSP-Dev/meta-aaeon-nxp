@@ -1,0 +1,152 @@
+{
+  "Version": "v1.0",
+  "Machine": "ECB960P-SEMI_uCOM-IMX8P",
+  "DB": {
+    "Option": "y",
+    "Time": 7200
+  },
+  "Flash": {
+    "Option": "n",
+    "Image": ""
+  },
+  "Order": [
+    "SDCARD",
+    "LAN",
+    "RTC",
+    "USB",
+    "HDMI",
+    "UART",
+    "CAN",
+    "MiniCard",
+    "PCIE",
+    "GPIO"
+  ],
+  "Test_items": {
+    "CPU": 0,
+    "RAM": 0,
+    "SDCARD": "/dev/mmcblk1",
+    "EMMC": "/dev/mmcblk2",
+    "LAN": 2,
+    "RTC": 0,
+    "USB": {
+      "U2": 2,
+      "speed_u2": 10,
+      "U3": 2,
+      "speed_u3": 100
+    },
+    "HDMI": "1080p",
+    "UART": {
+      "devices": [
+        {
+          "name": "/dev/ttymxc0",
+          "support_f81439": "n",
+          "gpio": [
+            "gpio0 7",
+            "gpio0 8",
+            "gpio0 12"
+          ],
+          "interface": "232"
+        },
+        {
+          "name": "/dev/ttymxc1",
+          "support_f81439": "n",
+          "gpio": [
+            "gpio0 14",
+            "gpio2 22",
+            "gpio2 21"
+          ],
+          "interface": "232"
+        },
+        {
+          "name": "/dev/ttymxc3",
+          "support_f81439": "n",
+          "gpio": [
+            "gpio0 14",
+            "gpio2 22",
+            "gpio2 21"
+          ],
+          "interface": "485"
+        },
+        {
+          "name": "auto",
+          "support_f81439": "n",
+          "gpio": [
+            "gpio0 14",
+            "gpio2 22",
+            "gpio2 21"
+          ],
+          "interface": "485"
+        }
+      ],
+      "test": [
+        {
+          "dev1": "/dev/ttymxc0",
+          "dev2": "/dev/ttymxc1",
+          "mode": "232",
+          "wires": 2
+        },
+        {
+          "dev1": "/dev/ttymxc3",
+          "dev2": "auto",
+          "mode": "485",
+          "wires": 2
+        }
+      ]
+    },
+    "MiniCard": "auto",
+    "CAN": 0,
+    "PCIE": 0,
+    "TPM": 0,
+    "GPIO": [
+      "gpio0 9",
+      "gpio4 5",
+      "gpio0 1",
+      "gpio1 4",
+      "gpio0 13",
+      "gpio1 2",
+      "gpio0 15",
+      "gpio3 0",
+      "gpio0 10",
+      "gpio1 5",
+      "gpio0 12",
+      "gpio1 3",
+      "gpio0 14",
+      "gpio3 22"
+    ],
+    "LED": [
+      "gpio2 20",
+      "gpio2 19",
+      "gpio2 23"
+    ]
+  },
+  "EEPROM": "srgimx8cfg",
+  "Stress": {
+    "CPU": true,
+    "RAM": true,
+    "Duration": 600,
+    "RAM_Percent": 60,
+    "CPU_Workers": 0,
+    "Sample_Interval": 2,
+    "Duration_Unit": "minute"
+  },
+  "OnOff": {
+    "Mode": "poweroff",
+    "Cycles": 0,
+    "Boot_Settle": 15,
+    "Shutdown_Delay": 30,
+    "Timeout": 300,
+    "Stop_On_Fail": false,
+    "Items": [
+      "SDCARD",
+      "LAN",
+      "RTC",
+      "USB",
+      "HDMI",
+      "UART",
+      "CAN",
+      "MiniCard",
+      "PCIE",
+      "GPIO"
+    ]
+  }
+}

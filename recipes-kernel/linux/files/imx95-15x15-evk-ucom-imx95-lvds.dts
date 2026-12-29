@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+#include "imx95-15x15-evk-ucom-imx95.dts"
+
+/*
+ * uCOM-IMX95 LVDS-only variant:
+ * - One dual-link LVDS panel (PL0 -> LDB CH0 -> both LVDS PHYs)
+ * - Two independent RJ45 ports (ENETC0/PHY@1 and ENETC1/PHY@2)
+ * - Ethernet PHY resets via SoC GPIO5_IO02 and GPIO5_IO03 (not PCAL6524)
+ */
+/ {
+    model = "AAEON uCOM-IMX95 (LVDS only, dual Ethernet)";
+    /delete-node/ sound-hdmi;
+
+    aliases {
+        ethernet0 = &enetc_port0;
+        ethernet1 = &enetc_port1;
+    };
+};
+
+/* Remove both ends of the HDMI display graph. */
+/delete-node/ &display_pixel_link1_to_mipi_dsi;
+/delete-node/ &mipi_dsi_to_display_pixel_link1;
+/delete-node/ &dsi_to_lt9611uxd;
+/delete-node/ &lt9611uxd;
+/delete-node/ &pinctrl_lt9611uxd_pins;
+
+&mipi_dsi { status = "disabled"; };
+&sai3 { status = "disabled"; };
+
+&pixel_interleaver {
+    channel@0 { status = "okay"; };
+    channel@1 { status = "disabled"; };
+};
+
+/*
+ * Both RTL8211F PHYs share the NETC external MDIO bus.
+ * The common DTS removes ethernet-phy@1; restore it for RJ45 #1.
+ * The default pinctrl state covers MDC/MDIO plus both PHY reset pads.
+ */
+&netc_emdio {
+    pinctrl-names = "default";
+    pinctrl-0 = <&pinctrl_emdio
+                 &pinctrl_ethphy0_reset
+                 &pinctrl_ethphy1_reset>;
+    status = "okay";
+
+    ethphy0: ethernet-phy@1 {
+        reg = <1>;
+        reset-assert-us = <10000>;
+        reset-deassert-us = <80000>;
+        reset-gpios = <&gpio5 2 GPIO_ACTIVE_LOW>;
+        realtek,clkout-disable;
+        status = "okay";
+    };
+};
+
+/* PHY@2 is inherited from the EVK DTS; override its EVK reset GPIO. */
+&ethphy1 {
+    reg = <2>;
+    reset-gpios = <&gpio5 3 GPIO_ACTIVE_LOW>;
+    reset-assert-us = <10000>;
+    reset-deassert-us = <80000>;
+    realtek,clkout-disable;
+    status = "okay";
+};
+
+/* RJ45 #1: ENETC0 -> PHY address 1 (RTL8211F) */
+&enetc_port0 {
+    phy-handle = <&ethphy0>;
+    phy-mode = "rgmii-id";
+    pinctrl-names = "default";
+    pinctrl-0 = <&pinctrl_enetc0>;
+    status = "okay";
+};
+
+/* RJ45 #2: ENETC1 -> PHY address 2 (RTL8211F) */
+&enetc_port1 {
+    phy-handle = <&ethphy1>;
+    phy-mode = "rgmii-id";
+    pinctrl-names = "default";
+    pinctrl-0 = <&pinctrl_enetc1>;
+    status = "okay";
+};
+
+/*
+ * PHY1 reset pinctrl already exists in the common DTS:
+ *   pinctrl_ethphy1_reset -> XSPI1_DATA3 / GPIO5_IO03
+ * PHY0 reset pinctrl is added here after removing the LVDS-unused
+ * LT9611UXD, which also uses XSPI1_DATA2 / GPIO5_IO02.
+ */
+&scmi_iomuxc {
+    pinctrl_ethphy0_reset: ethphy0resetgrp {
+        fsl,pins = <
+            IMX95_PAD_XSPI1_DATA2__GPIO5_IO_BIT2    0x31e
+        >;
+    };
+};

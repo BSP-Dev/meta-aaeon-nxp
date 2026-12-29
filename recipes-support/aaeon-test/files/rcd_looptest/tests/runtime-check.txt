@@ -1,0 +1,114 @@
+--- Core, systemd, file and log tools ---
+[OK] bash
+[OK] python3
+[OK] systemctl
+[OK] flock
+[OK] jq
+[OK] timeout
+[OK] realpath
+[OK] readlink
+[OK] findmnt
+[OK] lsblk
+[OK] mount
+[OK] umount
+[OK] mountpoint
+[OK] mktemp
+[OK] awk
+[OK] grep
+[OK] sed
+[OK] tee
+[OK] date
+[OK] clear
+[OK] cat
+[OK] mkdir
+[OK] rm
+[OK] mv
+[OK] cp
+[OK] chmod
+[OK] install
+[OK] find
+[OK] xargs
+[OK] sort
+[OK] uniq
+[OK] wc
+[OK] cut
+[OK] tr
+[OK] head
+[OK] tail
+[OK] basename
+[OK] dirname
+[OK] sync
+[OK] stat
+[OK] sleep
+[OK] nproc
+[OK] free
+[OK] diff
+[OK] dd
+[OK] unzip
+[WARN] systemd not running; service execution not verified
+[OK] Python 3.13.5
+[OK] Python module fcntl
+[OK] Python module struct
+[OK] Python module termios
+[OK] Python module secrets
+[OK] Python module csv
+[OK] Python module json
+[OK] Python module subprocess
+[OK] Python module threading
+[OK] Python module argparse
+[OK] Python module pathlib
+[OK] Python module uuid
+[OK] Python module signal
+[OK] Python module datetime
+[OK] Python module shutil
+[OK] Python module tempfile
+[OK] Python module unittest
+[MISSING] Python module serial : No module named 'serial'
+[MISSING] Python module gi : No module named 'gi'
+[OK] Python module rcd_control
+[OK] Python module storage_test
+[OK] Python module rcd_history
+[OK] Python module history_gui
+[OK] Python module stress_config
+[OK] Python module onoff_config
+[OK] Python module rcd_stress
+[OK] Python module stress_gui
+[OK] Python module config_gui
+[MISSING] GTK3 typelib: No module named 'gi'
+[OK] Configuration structure
+[OK] Python syntax
+--- All GUI-selectable I/O and Stress tools (not only Order) ---
+[MISSING] sysbench
+[MISSING] bc
+[OK] ip
+[OK] ping
+[MISSING] ethtool
+[MISSING] hwclock
+[OK] fio
+[MISSING] aplay
+[MISSING] speaker-test
+[OK] stty
+[MISSING] cansend
+[MISSING] candump
+[MISSING] lspci
+[MISSING] tpm2_getrandom
+[MISSING] tpm2_selftest
+[MISSING] gpioinfo
+[MISSING] gpioset
+[MISSING] gpioget
+[MISSING] stress-ng
+[MISSING] dhclient/dhcpcd/udhcpc
+[OK] /proc CPU/memory telemetry
+[WARN] CPU frequency not exposed; displayed N/A
+[WARN] Thermal guard unavailable: no readable zone with valid trip 0/1 (Stress start blocked until resolved)
+[WARN] No active Wayland environment in shell; GTK display not checked
+--- Optional original factory / PE workflow ---
+[OK] sudo
+[OK] tput
+[OK] gzip
+[OK] xz
+[OK] blockdev
+[WARN] sgdisk absent (legacy workflow)
+[OK] blkdiscard
+[WARN] Board-specific EEPROM command unavailable (gen_result.sh only)
+[FAIL] Missing dependencies or invalid configuration

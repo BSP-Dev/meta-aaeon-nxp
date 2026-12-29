@@ -1,9 +1,9 @@
-#!/bin/sh
+#!/usr/bin/env bash
 #
 # i.MX Yocto Project Build Environment Setup Script
 #
 # Copyright (C) 2011-2016 Freescale Semiconductor
-# Copyright 2017 NXP
+# Copyright 2017, 2019-2024 NXP
 #
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
@@ -19,204 +19,160 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
-. sources/meta-imx/tools/setup-utils.sh
-
-CWD=`pwd`
-PROGNAME="setup-environment"
-exit_message ()
-{
-   echo "To return to this build environment later please run:"
-   echo "    source setup-environment <build_dir>"
-
-}
-
-usage()
-{
-    echo -e "\nUsage: source imx-setup-release.sh
-    Optional parameters: [-b build-dir] [-h]"
-echo "
-    * [-b build-dir]: Build directory, if unspecified script uses 'build' as output directory
-    * [-h]: help
-"
-}
-
-
-clean_up()
-{
-
-    unset CWD BUILD_DIR FSLDISTRO
-    unset fsl_setup_help fsl_setup_error fsl_setup_flag
-    unset usage clean_up
-    unset ARM_DIR META_FSL_BSP_RELEASE
-    exit_message clean_up
-}
-
-# get command line options
-OLD_OPTIND=$OPTIND
-unset FSLDISTRO
-
-while getopts "k:r:t:b:e:gh" fsl_setup_flag
-do
-    case $fsl_setup_flag in
-        b) BUILD_DIR="$OPTARG";
-           echo -e "\n Build directory is " $BUILD_DIR
-           ;;
-        h) fsl_setup_help='true';
-           ;;
-        \?) fsl_setup_error='true';
-           ;;
-    esac
-done
-shift $((OPTIND-1))
-if [ $# -ne 0 ]; then
-    fsl_setup_error=true
-    echo -e "Invalid command line ending: '$@'"
-fi
-OPTIND=$OLD_OPTIND
-if test $fsl_setup_help; then
-    usage && clean_up && return 1
-elif test $fsl_setup_error; then
-    clean_up && return 1
+# Source from the BSP root after repo sync.
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    echo "Use source ./aaeon-imx-setup-release.sh" >&2
+    exit 1
 fi
 
-
-if [ -z "$DISTRO" ]; then
-    if [ -z "$FSLDISTRO" ]; then
-        FSLDISTRO='fsl-imx-xwayland'
+aaeon_setup() {
+    local root=$PWD aaeon_layer build='' machine=${MACHINE:-} distro=${DISTRO:-fsl-imx-xwayland}
+    local option OPTIND=1 OPTARG file
+    local -a machines=()
+    aaeon_layer=$root/sources/meta-aaeon-imx
+    if [[ ! -f $aaeon_layer/conf/layer.conf ]]; then
+        aaeon_layer=$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")
     fi
-else
-    FSLDISTRO="$DISTRO"
-fi
+    for file in "$aaeon_layer"/conf/machine/*.conf; do
+        [[ -f $file ]] || continue
+        file=${file##*/}
+        machines+=("${file%.conf}")
+    done
 
-if [ -z "$BUILD_DIR" ]; then
-    BUILD_DIR='build'
-fi
-
-if [ -z "$MACHINE" ]; then
-    echo setting to default machine
-    MACHINE='imx6qpsabresd'
-fi
-
-case $MACHINE in
-imx8*)
-    case $DISTRO in
-    *wayland)
-        : ok
-        ;;
-    *)
-        echo -e "\n ERROR - Only Wayland distros are supported for i.MX 8 or i.MX 8M"
-        echo -e "\n"
+    while getopts ':hb:' option; do
+        case $option in
+            h)
+                echo 'Usage: MACHINE=<machine> DISTRO=<distro> source ./aaeon-imx-setup-release.sh [-b build-dir]'
+                echo 'AAEON machines'
+                printf '  %s\n' "${machines[@]}"
+                echo 'NXP distros (default fsl-imx-xwayland)'
+                for file in "$root"/sources/meta-imx/*/conf/distro/*.conf; do
+                    [[ -f $file ]] || continue
+                    file=${file##*/}
+                    echo "  ${file%.conf}"
+                done
+                return 0 ;;
+            b) build=$OPTARG ;;
+            *) echo 'Use -h for help' >&2; return 1 ;;
+        esac
+    done
+    shift "$((OPTIND - 1))"
+    if (( $# )) || [[ -n $build && ( $build == /* || $build == *[[:space:]]* ) ]]; then
+        echo 'Use a relative build directory without spaces' >&2
         return 1
-        ;;
-    esac
-    ;;
-*)
-    : ok
-    ;;
-esac
+    fi
+    if [[ ! -f ./setup-environment ]]; then
+        echo 'Run repo sync in the BSP root first' >&2
+        return 1
+    fi
+    if [[ -z $machine && ${#machines[@]} == 1 ]]; then
+        machine=${machines[0]}
+    fi
+    if [[ -z $build ]]; then
+        if [[ -z $machine ]]; then
+            echo 'Set MACHINE or specify an existing build with -b' >&2
+            return 1
+        fi
+        build=build-$machine
+    fi
 
-# Override the click-through in meta-freescale
-FSL_EULA_FILE=$CWD/sources/meta-imx/LICENSE.txt
+    local new_build=true
+    if [[ -f $build/conf/local.conf && -f $build/conf/bblayers.conf ]]; then
+        new_build=false
+    elif [[ -e $build/conf/local.conf || -e $build/conf/bblayers.conf ]]; then
+        echo "Incomplete configuration in $build/conf" >&2
+        return 1
+    fi
 
-# Set up the basic yocto environment
-if [ -z "$DISTRO" ]; then
-   DISTRO=$FSLDISTRO MACHINE=$MACHINE . ./$PROGNAME $BUILD_DIR
-else
-   MACHINE=$MACHINE . ./$PROGNAME $BUILD_DIR
-fi
+    if [[ $new_build == true ]]; then
+        if [[ -z $machine || $machine == */* || ! -f $aaeon_layer/conf/machine/$machine.conf ]]; then
+            echo 'Select an AAEON MACHINE listed by -h' >&2
+            return 1
+        fi
+        if [[ $machine != imx6* && $machine != imx7* && $distro != *wayland* ]]; then
+            echo "Only Wayland distros are supported for $machine" >&2
+            return 1
+        fi
+        source ./sources/meta-imx/tools/setup-utils.sh || return 1
+        local MACHINE=$machine DISTRO=$distro
+    fi
 
-# Point to the current directory since the last command changed the directory to $BUILD_DIR
-BUILD_DIR=.
+    local FSL_EULA_FILE=$root/sources/meta-imx/LICENSE.txt
+    source ./setup-environment "$build" || return 1
+    if [[ ! $PWD -ef $root/$build || ! -f conf/local.conf || ! -f conf/bblayers.conf ]]; then
+        echo "Setup did not initialize $build" >&2
+        return 1
+    fi
 
-if [ ! -e $BUILD_DIR/conf/local.conf ]; then
-    echo -e "\n ERROR - No build directory is set yet. Run the 'setup-environment' script before running this script to create " $BUILD_DIR
-    echo -e "\n"
-    return 1
-fi
+    if [[ $new_build == true ]]; then
+        cp conf/local.conf conf/local.conf.org || return 1
+        cp conf/bblayers.conf conf/bblayers.conf.org || return 1
+        cat >> conf/local.conf <<EOF || return 1
 
-# On the first script run, backup the local.conf file
-# Consecutive runs, it restores the backup and changes are appended on this one.
-if [ ! -e $BUILD_DIR/conf/local.conf.org ]; then
-    cp $BUILD_DIR/conf/local.conf $BUILD_DIR/conf/local.conf.org
-else
-    cp $BUILD_DIR/conf/local.conf.org $BUILD_DIR/conf/local.conf
-fi
+# AAEON development image
+MACHINE = "$machine"
+DISTRO = "$distro"
+PACKAGE_CLASSES = "package_deb"
+EXTRA_IMAGE_FEATURES += "package-management"
+EOF
 
-# Build threads
-echo "DL_TIMEOUT = \"600\"" >> $BUILD_DIR/conf/local.conf
-echo "BB_NUMBER_THREADS = \"4\"" >> $BUILD_DIR/conf/local.conf
-echo "PARALLEL_MAKE = \"-j 4\"" >> $BUILD_DIR/conf/local.conf
+        # NXP i.MX release layers
+        for file in \
+            meta-imx/meta-imx-bsp \
+            meta-imx/meta-imx-sdk \
+            meta-imx/meta-imx-ml \
+            meta-imx/meta-imx-v2x \
+            meta-nxp-demo-experience \
+            meta-nxp-connectivity/meta-nxp-matter-baseline \
+            meta-nxp-connectivity/meta-nxp-openthread
+        do
+            hook_in_layer "$file" || return 1
+        done
 
-echo >> conf/local.conf
-# h.264 software decoder
-echo "LICENSE_FLAGS_ACCEPTED += \"commercial\"" >> $BUILD_DIR/conf/local.conf
-echo "IMAGE_INSTALL:append = \"gstreamer1.0-libav \"" >> $BUILD_DIR/conf/local.conf
-echo "PACKAGECONFIG:append_pn-gstreamer1.0-libav = \"x264\"" >> $BUILD_DIR/conf/local.conf
-echo "# Switch to Debian packaging and include package-management in the image" >> conf/local.conf
-echo "PACKAGE_CLASSES = \"package_deb\"" >> conf/local.conf
-echo "EXTRA_IMAGE_FEATURES += \"package-management\"" >> conf/local.conf
+        for file in \
+            meta-arm/meta-arm \
+            meta-arm/meta-arm-toolchain \
+            meta-clang \
+            meta-openembedded/meta-gnome \
+            meta-openembedded/meta-networking \
+            meta-openembedded/meta-filesystems \
+            meta-openembedded/meta-perl \
+            meta-qt6 \
+            meta-security/meta-parsec \
+            meta-security/meta-tpm \
+            meta-virtualization \
+            meta-freescale-ml
+        do
+            printf 'BBLAYERS += "${BSPDIR}/sources/%s"\n' "$file" >> conf/bblayers.conf || return 1
+        done
+    fi
 
-if [ ! -e $BUILD_DIR/conf/bblayers.conf.org ]; then
-    cp $BUILD_DIR/conf/bblayers.conf $BUILD_DIR/conf/bblayers.conf.org
-else
-    cp $BUILD_DIR/conf/bblayers.conf.org $BUILD_DIR/conf/bblayers.conf
-fi
+    # Keep existing AAEON layer registrations when reopening a build.
+    if ! grep -Eq '(^|/)(meta-aaeon-imx|meta-aaeon-nxp)(/|[[:space:]"]|$)' conf/bblayers.conf; then
+        if [[ $aaeon_layer == "$root/sources/meta-aaeon-imx" ]]; then
+            aaeon_layer='${BSPDIR}/sources/meta-aaeon-imx'
+        fi
+        printf '\nBBLAYERS += "%s"\n' "$aaeon_layer" >> conf/bblayers.conf || return 1
+    fi
 
+    if ! grep -Fxq '# AAEON build resource limits' conf/local.conf; then
+        cat >> conf/local.conf <<'EOF' || return 1
 
-META_FSL_BSP_RELEASE="${CWD}/sources/meta-imx/meta-imx-bsp"
+# AAEON build resource limits
+BB_NUMBER_THREADS = "3"
+BB_NUMBER_PARSE_THREADS = "3"
+PARALLEL_MAKE = "-j 3"
+PARALLEL_MAKEINST = "-j 3"
+BB_TASK_NICE_LEVEL = "10"
+BB_TASK_IONICE_LEVEL = "2.7"
+EOF
+    fi
 
-echo "" >> $BUILD_DIR/conf/bblayers.conf
-echo "# i.MX Yocto Project Release layers" >> $BUILD_DIR/conf/bblayers.conf
-hook_in_layer meta-imx/meta-imx-bsp
-hook_in_layer meta-imx/meta-imx-sdk
-hook_in_layer meta-imx/meta-imx-ml
-hook_in_layer meta-imx/meta-imx-v2x
-hook_in_layer meta-nxp-demo-experience
-hook_in_layer meta-matter/meta-nxp-matter-baseline
-hook_in_layer meta-matter/meta-nxp-openthread
+    if [[ $new_build == true ]]; then
+        echo 'Development image with empty root password'
+        bitbake-config-build enable-fragment core/yocto/root-login-with-empty-password || return 1
+    fi
+    echo "Build directory: $PWD"
+}
 
-echo "" >> $BUILD_DIR/conf/bblayers.conf
-echo "BBLAYERS += \"\${BSPDIR}/sources/meta-arm/meta-arm\"" >> $BUILD_DIR/conf/bblayers.conf
-echo "BBLAYERS += \"\${BSPDIR}/sources/meta-arm/meta-arm-toolchain\"" >> $BUILD_DIR/conf/bblayers.conf
-echo "BBLAYERS += \"\${BSPDIR}/sources/meta-browser/meta-chromium\"" >> $BUILD_DIR/conf/bblayers.conf
-echo "BBLAYERS += \"\${BSPDIR}/sources/meta-clang\"" >> $BUILD_DIR/conf/bblayers.conf
-echo "BBLAYERS += \"\${BSPDIR}/sources/meta-openembedded/meta-gnome\"" >> $BUILD_DIR/conf/bblayers.conf
-echo "BBLAYERS += \"\${BSPDIR}/sources/meta-openembedded/meta-networking\"" >> $BUILD_DIR/conf/bblayers.conf
-echo "BBLAYERS += \"\${BSPDIR}/sources/meta-openembedded/meta-filesystems\"" >> $BUILD_DIR/conf/bblayers.conf
-echo "BBLAYERS += \"\${BSPDIR}/sources/meta-qt6\"" >> $BUILD_DIR/conf/bblayers.conf
-echo "BBLAYERS += \"\${BSPDIR}/sources/meta-security/meta-parsec\"" >> $BUILD_DIR/conf/bblayers.conf
-echo "BBLAYERS += \"\${BSPDIR}/sources/meta-security/meta-tpm\"" >> $BUILD_DIR/conf/bblayers.conf
-echo "BBLAYERS += \"\${BSPDIR}/sources/meta-virtualization\"" >> $BUILD_DIR/conf/bblayers.conf
-echo "BBLAYERS += \"\${BSPDIR}/sources/meta-aaeon-nxp\"" >> $BUILD_DIR/conf/bblayers.conf
-
-echo BSPDIR=$BSPDIR
-echo BUILD_DIR=$BUILD_DIR
-
-# Support integrating community meta-freescale instead of meta-fsl-arm
-if [ -d ../sources/meta-freescale ]; then
-    echo meta-freescale directory found
-    # Change settings according to environment
-    sed -e "s,meta-fsl-arm\s,meta-freescale ,g" -i conf/bblayers.conf
-    sed -e "s,\$.BSPDIR./sources/meta-fsl-arm-extra\s,,g" -i conf/bblayers.conf
-fi
-
-cd  $BUILD_DIR
-
-# Install packages
-echo "IMAGE_INSTALL:append = \"ntp nfs-utils net-tools dosfstools dos2unix \"" >> $BUILD_DIR/conf/local.conf
-echo "IMAGE_INSTALL:append = \"i2c-tools usbutils iperf3 mtd-utils can-utils \"" >> $BUILD_DIR/conf/local.conf
-echo "IMAGE_INSTALL:append = \"pm-utils lshw memtester gptfdisk rsync wireless-tools vim \"" >> $BUILD_DIR/conf/local.conf
-echo "IMAGE_INSTALL:append = \"ntfs-3g libmnl tpm2-tools libmodbus networkmanager sysbench \"" >> $BUILD_DIR/conf/local.conf
-echo "IMAGE_INSTALL:append = \"stress-ng hdparm cmake ca-certificates devmem2 spitools gcc \"" >> $BUILD_DIR/conf/local.conf
-echo "IMAGE_INSTALL:append = \"python3-python-vlc git doxygen libp11 dbus tpm2-openssl \"" >> $BUILD_DIR/conf/local.conf
-echo "IMAGE_INSTALL:append = \"openssl-tpm-engine autoconf-archive json-c json-glib \"" >> $BUILD_DIR/conf/local.conf
-echo "IMAGE_INSTALL:append = \"lame cups libvpx libssh libssh2 fmt libpcre leveldb tslib zlib lsb-release libusb1 libusbg \"" >> $BUILD_DIR/conf/local.conf
-echo "IMAGE_INSTALL:append = \"libgpiod libgpiod-dev libgpiod-tools dhcpcd wpa-supplicant \"" >> $BUILD_DIR/conf/local.conf
-echo "IMAGE_INSTALL:append = \"mesa libgl-mesa-dev gstreamer1.0-plugins-bad qtconnectivity qtimageformats \"" >> $BUILD_DIR/conf/local.conf
-echo "IMAGE_INSTALL:append = \"qtmultimedia qtopcua qtsensors qtserialbus qtserialport qtwebsockets qttools \"" >> $BUILD_DIR/conf/local.conf
-echo "IMAGE_INSTALL:append = \"ttf-bitstream-vera tree openldap openvpn qpdf tcpdump htop rfkill freetype cifs-utils \"" >> $BUILD_DIR/conf/local.conf
-echo "IMAGE_INSTALL:append = \"v4l-utils mtools lmsensors modemmanager minicom python3-speedtest-cli read-edid edid-decode\"" >> $BUILD_DIR/conf/local.conf
-echo "PACKAGE_EXCLUDE:append = \" connman connman-client connman-tests connman-tools\"" >> $BUILD_DIR/conf/local.conf
-echo "PACKAGE_EXCLUDE:append = \" packagegroup-core-tools-testapps\"" >> $BUILD_DIR/conf/local.conf
-clean_up
-unset FSLDISTRO
+aaeon_setup "$@"

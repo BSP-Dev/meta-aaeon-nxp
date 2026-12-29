@@ -1,0 +1,16 @@
+[Unit]
+Description=AAEON Ethernet MAC and PHY LED Initialization
+After=local-fs.target systemd-udevd.service
+Wants=network-pre.target
+Before=network-pre.target
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sh -c 'test -x /usr/sbin/mdio-tool'
+ExecStartPre=/bin/sh -c 'while [ ! -d /sys/bus/i2c/drivers/at24/1-0050 ]; do sleep 1; done'
+ExecStart=/usr/sbin/lancfg.sh
+TimeoutStartSec=20s
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

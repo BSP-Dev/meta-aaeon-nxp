@@ -1,0 +1,14 @@
+[Unit]
+Description=RCD manual peripheral/loop test
+After=local-fs.target
+RequiresMountsFor=/var/lib/rcd-powercycle @RCD_ROOT@
+
+[Service]
+Type=simple
+WorkingDirectory=@RCD_ROOT@/test_scripts
+ExecStart=/usr/bin/env python3 @RCD_ROOT@/test_scripts/rcd_control.py run
+ExecStopPost=/usr/bin/env python3 @RCD_ROOT@/test_scripts/rcd_control.py reconcile
+KillMode=control-group
+TimeoutStopSec=15s
+Restart=no
+Environment=TERM=dumb

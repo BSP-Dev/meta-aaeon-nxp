@@ -1,0 +1,125 @@
+{
+  "Version": "v1.0",
+  "Machine": "PICO/SRG-IMX8PL",
+  "DB": {
+    "Option": "y",
+    "Time": 7200
+  },
+  "Flash": {
+    "Option": "n",
+    "Image": ""
+  },
+  "Order": [
+    "CPU",
+    "RAM",
+    "SDCARD",
+    "EMMC",
+    "LAN",
+    "RTC",
+    "USB",
+    "HDMI",
+    "UART",
+    "MiniCard",
+    "PCIE",
+    "TPM",
+    "LED"
+  ],
+  "Test_items": {
+    "CPU": 0,
+    "RAM": 0,
+    "SDCARD": "/dev/mmcblk1",
+    "EMMC": "/dev/mmcblk2",
+    "LAN": 2,
+    "RTC": 0,
+    "USB": {
+      "U2": 3,
+      "speed_u2": 10,
+      "U3": 2,
+      "speed_u3": 50
+    },
+    "HDMI": "1080p",
+    "UART": {
+      "devices": [
+        {
+          "name": "/dev/ttymxc0",
+          "support_f81439": "y",
+          "gpio": [
+            "gpio0 7",
+            "gpio0 8",
+            "gpio0 12"
+          ],
+          "interface": "switchable"
+        },
+        {
+          "name": "/dev/ttymxc2",
+          "support_f81439": "y",
+          "gpio": [
+            "gpio0 14",
+            "gpio2 22",
+            "gpio2 21"
+          ],
+          "interface": "switchable"
+        }
+      ],
+      "test": [
+        {
+          "dev1": "/dev/ttymxc0",
+          "dev2": "/dev/ttymxc2",
+          "mode": "422",
+          "wires": 4
+        },
+        {
+          "dev1": "/dev/ttymxc0",
+          "dev2": "/dev/ttymxc2",
+          "mode": "232",
+          "wires": 2
+        }
+      ]
+    },
+    "MiniCard": "/dev/ttyUSB3",
+    "CAN": 0,
+    "PCIE": 0,
+    "TPM": 0,
+    "GPIO": [
+      "gpio1 1",
+      "gpio2 19",
+      "gpio4 23"
+    ],
+    "LED": [
+      "gpio2 20",
+      "gpio2 19",
+      "gpio2 23"
+    ]
+  },
+  "EEPROM": "srgimx8cfg",
+  "Stress": {
+    "CPU": true,
+    "RAM": true,
+    "Duration": 600,
+    "RAM_Percent": 60,
+    "CPU_Workers": 0,
+    "Sample_Interval": 2,
+    "Duration_Unit": "minute"
+  },
+  "OnOff": {
+    "Mode": "poweroff",
+    "Cycles": 0,
+    "Boot_Settle": 15,
+    "Shutdown_Delay": 30,
+    "Timeout": 300,
+    "Stop_On_Fail": false,
+    "Items": [
+      "SDCARD",
+      "EMMC",
+      "LAN",
+      "RTC",
+      "USB",
+      "HDMI",
+      "UART",
+      "MiniCard",
+      "PCIE",
+      "TPM",
+      "LED"
+    ]
+  }
+}

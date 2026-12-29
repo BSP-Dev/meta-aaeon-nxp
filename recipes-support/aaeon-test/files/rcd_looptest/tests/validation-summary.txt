@@ -1,0 +1,34 @@
+RCD Factory Test V1.0 validation (2026-12-10)
+Source: supplied rcd_looptest-sources.zip + integrated development build v1.5.
+Development container; mock fixtures and temporary regular files only.
+
+Controller / loop        13 / 13 PASS
+Storage                  10 / 10 PASS
+RTC                       8 / 8 PASS
+History                  12 / 12 PASS
+Stress / config data     17 / 17 PASS
+GUI logic                 7 / 7 PASS
+Board profiles            5 / 5 PASS
+Profile activation        7 / 7 PASS
+Total                    79 / 79 PASS
+
+All five original named profiles: existing Machine, DB, Flash, Order,
+EEPROM and hardware values preserved. Explicit UART defaults added only
+where missing; project config version v1.0, Stress and OnOff added.
+Four named board profiles and active defconfig.json: schema PASS.
+Sample template: rejects unresolved /dev/mmcblkx; schema PASS after mock
+replacement of both placeholders. Not a validated hardware configuration.
+IMX8PL profiles: original unselected three-pin GPIO list retained; selecting
+GPIO fails validation until there are complete pairs.
+Shell syntax and Python AST syntax: PASS.
+Runtime checker: executed, exit 1 as expected in this container (missing
+PyGObject, serial, stress-ng, hwclock and other hardware tools, no systemd
+session, no Wayland/thermal hardware). See runtime-check.txt for output.
+Actual target packages, GTK rendering, Weston autolaunch, hardware I/O,
+real stress workload and factory DB/flash have NOT been verified.
+
+V1.0 persistent profile-loading maintenance change: all 79 cases rerun
+and passed. Temporary-directory tests cover activation, source immutability,
+source removal and simulated reboot, invalid input, active-controller
+interlocks, stale writes, recovery and GUI callback/default refresh.
+GTK file chooser and physical reboot persistence remain unverified on target.

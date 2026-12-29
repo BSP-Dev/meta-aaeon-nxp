@@ -1,77 +1,55 @@
-FILESEXTRAPATHS:prepend := "${THISDIR}/${PN}:"
+# ============================================================
+# AAEON i.MX95 - LT9611UXD MIPI-DSI to HDMI DRM Bridge
+# NXP AN15184
+# ============================================================
 
-PACKAGE_ARCH = "${MACHINE_ARCH}"
+FILESEXTRAPATHS:prepend:ucom-imx95 := "${THISDIR}/files:"
 
-UCOM_IMX93_DTB_NAME = "imx93-11x11-evk-ucom-imx93"
-UCOM_IMX93_DTS_PATH = "${S}/arch/arm64/boot/dts/freescale"
-UCOM_IMX93_DTB_MAKEFILE = "${S}/arch/arm64/boot/dts/freescale/Makefile"
+AAEON_DTS_BASE:ucom-imx95 = "imx95-15x15-evk-ucom-imx95"
+AAEON_DTS:ucom-imx95 = "${AAEON_DTS_BASE}.dts"
+AAEON_DTS_PROFILES:ucom-imx95 = "${AAEON_DTS_BASE} ${AAEON_DTS_BASE}-hdmi ${AAEON_DTS_BASE}-lvds"
 
-UCOM_IMX93_KERNEL_CONFIG = "${WORKDIR}/ucom-imx93-kernel.cfg"
-
-# Common kernel configuration for all uCOM-iMX93 machines
-SRC_URI:append:ucom-imx93 = " \
-    file://ucom-imx93-kernel.cfg \
+SRC_URI:append:ucom-imx95 = " \
+    file://0001-drm-bridge-add-support-for-lontium-LT9611UXD-bridge.patch \
+    file://0002-imx95-ldb-clone-interleaver-with-bus-format-fix.patch \
+    file://0002-lt9611uxd-edid-hpd-combined-stable-on-weston-stop.patch \
+    file://0003-imx95-dsi-vga-25175khz-actual-source.patch \
+    file://imx95-lt9611uxd.cfg \
 "
 
-add_ucom_imx93_dtb_to_makefile() {
-    if ! grep -q "^dtb-\$(CONFIG_ARCH_MXC) += ${UCOM_IMX93_DTB_NAME}.dtb" \
-        ${UCOM_IMX93_DTB_MAKEFILE}; then
+# Kernel Configuration
+SRC_URI:append:ucom-imx95 = " \
+    file://ucom-imx95-develop.cfg \
+    file://${AAEON_DTS} \
+    file://${AAEON_DTS_BASE}-hdmi.dts \
+    file://${AAEON_DTS_BASE}-lvds.dts \
+"
 
-        if grep -q "^dtb-\$(CONFIG_ARCH_MXC) += imx93-11x11-evk-pmic-pf0900-rpmsg-lpv.dtb" \
-            ${UCOM_IMX93_DTB_MAKEFILE}; then
+# Include all custom DTBs in kernel build/deployment
+KERNEL_DEVICETREE:append:ucom-imx95 = " \
+    freescale/${AAEON_DTS_BASE}.dtb \
+    freescale/${AAEON_DTS_BASE}-hdmi.dtb \
+    freescale/${AAEON_DTS_BASE}-lvds.dtb \
+"
 
-            sed -i \
-                '/^dtb-\$(CONFIG_ARCH_MXC) += imx93-11x11-evk-pmic-pf0900-rpmsg-lpv.dtb/a dtb-$(CONFIG_ARCH_MXC) += '"${UCOM_IMX93_DTB_NAME}"'.dtb' \
-                ${UCOM_IMX93_DTB_MAKEFILE}
-        else
-            echo "dtb-\$(CONFIG_ARCH_MXC) += ${UCOM_IMX93_DTB_NAME}.dtb" \
-                >> ${UCOM_IMX93_DTB_MAKEFILE}
+# ============================================================
+# Install DTS into Kernel Source
+# ============================================================
+
+do_configure:prepend:ucom-imx95() {
+    DTS_DIR="${S}/arch/arm64/boot/dts/freescale"
+    DTS_MAKEFILE="${DTS_DIR}/Makefile"
+
+    # Copy all DTS profiles to Kernel Source and register DTB targets.
+    for profile in ${AAEON_DTS_PROFILES}; do
+        install -m 0644 \
+            "${UNPACKDIR}/$profile.dts" \
+            "$DTS_DIR/$profile.dts"
+
+        # Avoid duplicate entries, including targets in a multiline list.
+        if ! grep -Eq "(^|[[:space:]])$profile[.]dtb([[:space:]]|$)" "$DTS_MAKEFILE"; then
+            printf '\ndtb-$(CONFIG_ARCH_MXC) += %s.dtb\n' "$profile" \
+                >> "$DTS_MAKEFILE"
         fi
-    fi
+    done
 }
-
-merge_ucom_imx93_kernel_config() {
-    bbnote "Merging uCOM-iMX93 kernel config: ${UCOM_IMX93_KERNEL_CONFIG}"
-
-    ${S}/scripts/kconfig/merge_config.sh -m -O ${B} \
-        ${B}/.config \
-        ${UCOM_IMX93_KERNEL_CONFIG}
-
-    oe_runmake -C ${S} O=${B} olddefconfig
-}
-
-do_configure:append:ucom-imx93() {
-    merge_ucom_imx93_kernel_config
-}
-
-# uCOM-iMX93 V1, uCOM-IMX93 V3
-SRC_URI:append:ucom-imx93-a10-0001 = " \
-    file://imx93-11x11-evk-ucom-imx93-a10-0001.dts \
-"
-
-do_configure:prepend:ucom-imx93-a10-0001() {
-    install -m 0644 \
-        ${WORKDIR}/imx93-11x11-evk-ucom-imx93-a10-0001.dts \
-        ${UCOM_IMX93_DTS_PATH}/${UCOM_IMX93_DTB_NAME}.dts
-
-    add_ucom_imx93_dtb_to_makefile
-}
-
-# uCOM-iMX93 V2
-SRC_URI:append:ucom-imx93-a10-0002 = " \
-    file://0002-ucom-imx93-0002-kernel.patch \
-    file://imx93-11x11-evk-ucom-imx93-a10-0002.dts \
-"
-
-do_configure:prepend:ucom-imx93-a10-0002() {
-    install -m 0644 \
-        ${WORKDIR}/imx93-11x11-evk-ucom-imx93-a10-0002.dts \
-        ${UCOM_IMX93_DTS_PATH}/${UCOM_IMX93_DTB_NAME}.dts
-
-    add_ucom_imx93_dtb_to_makefile
-}
-
-SRC_URI:append:srg-imx8pl-4g = " ${EXTRA_KERNEL_PATCHES}"
-SRC_URI:append:srg-imx8pl-2g = " ${EXTRA_KERNEL_PATCHES}"
-SRC_URI:append:ucom-imx8p-4g = " ${EXTRA_KERNEL_PATCHES}"
-SRC_URI:append:ucom-imx8p-2g = " ${EXTRA_KERNEL_PATCHES}"

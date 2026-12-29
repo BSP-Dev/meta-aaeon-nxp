@@ -1,0 +1,354 @@
+Subject: [PATCH] drm: bridge: lt9611uxd: protect EDID on unchanged HPD IRQ
+
+Consolidates the previously supplied EDID/I2C/HPD patches (0002-0004)
+and corrects a cache-invalidation issue: a valid HPD IRQ with unchanged
+RH1 connection status must not invalidate a known-good EDID or issue a
+redundant DRM hotplug event. In particular, HDMI video shutdown by the
+compositor must not discard EDID unless a real sink change is detected.
+
+Apply on top of the original LT9611UXD support patch (0001), without
+applying the older 0002/0003/0004 fixes individually.
+
+Upstream-Status: Pending
+---
+diff --git a/drivers/gpu/drm/bridge/lontium-lt9611uxd.c b/drivers/gpu/drm/bridge/lontium-lt9611uxd.c
+index e503aba..9f48908 100644
+--- a/drivers/gpu/drm/bridge/lontium-lt9611uxd.c
++++ b/drivers/gpu/drm/bridge/lontium-lt9611uxd.c
+@@ -4,6 +4,7 @@
+  *
+  */
+ #include <linux/bits.h>
++#include <linux/delay.h>
+ #include <linux/firmware.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
+@@ -13,6 +14,7 @@
+ #include <linux/of_graph.h>
+ #include <linux/platform_device.h>
+ #include <linux/regmap.h>
++#include <linux/string.h>
+ #include <drm/drm_drv.h>
+ #include <linux/regulator/consumer.h>
+ 
+@@ -28,6 +30,8 @@
+ #define FW_SIZE (64 * 1024)
+ #define LT_PAGE_SIZE 256
+ #define FW_FILE  "LT9611UXD.bin"
++/* Cache a few valid EDID blocks for repeated DRM reprobes. */
++#define LT9611UXD_EDID_CACHE_BLOCKS 4
+ 
+ #define LT9611UXD_PARAM_REG_BASE	0xe0b0
+ #define LT9611UXD_PARAM_REG_END		0xe0dd
+@@ -58,6 +62,9 @@ struct lt9611uxd {
+ 	u8 fw_crc;
+ 
+ 	bool hdmi_connected;
++	/* Protected by ocm_lock; invalidate when HPD reports unplug. */
++	u8 edid_cache[LT9611UXD_EDID_CACHE_BLOCKS][128];
++	bool edid_cache_valid[LT9611UXD_EDID_CACHE_BLOCKS];
+ 	enum drm_connector_status audio_status;
+ };
+ 
+@@ -173,10 +180,10 @@ static u8 calculate_crc(struct lt9611uxd *lt9611uxd)
+ }
+ 
+ static int i2c_read_write_flow(struct lt9611uxd *lt9611uxd, u8 *params,
+-			       unsigned int param_count, u8 *return_buffer,
+-			       unsigned int return_count)
++				       unsigned int param_count, u8 *return_buffer,
++				       unsigned int return_count)
+ {
+-	int count, i;
++	int count, i, ret;
+ 	unsigned int temp = 0;
+ 
+ 	if (param_count > LT9611UXD_PARAM_MAX) {
+@@ -191,11 +198,15 @@ static int i2c_read_write_flow(struct lt9611uxd *lt9611uxd, u8 *params,
+ 		return -EINVAL;
+ 	}
+ 
+-	regmap_write(lt9611uxd->regmap, 0xe0de, 0x01);
++	ret = regmap_write(lt9611uxd->regmap, 0xe0de, 0x01);
++	if (ret)
++		return ret;
+ 
+ 	count = 0;
+ 	do {
+-		regmap_read(lt9611uxd->regmap, 0xe0ae, &temp);
++		ret = regmap_read(lt9611uxd->regmap, 0xe0ae, &temp);
++		if (ret)
++			return ret;
+ 		usleep_range(1000, 2000);
+ 		count++;
+ 	} while (count < 100 && temp != 0x01);
+@@ -203,15 +214,22 @@ static int i2c_read_write_flow(struct lt9611uxd *lt9611uxd, u8 *params,
+ 	if (temp != 0x01)
+ 		return -ETIMEDOUT;
+ 
+-	for (i = 0; i < param_count; i++)
+-		regmap_write(lt9611uxd->regmap,
+-			     LT9611UXD_PARAM_REG_BASE + i, params[i]);
++	for (i = 0; i < param_count; i++) {
++		ret = regmap_write(lt9611uxd->regmap,
++				   LT9611UXD_PARAM_REG_BASE + i, params[i]);
++		if (ret)
++			return ret;
++	}
+ 
+-	regmap_write(lt9611uxd->regmap, 0xe0de, 0x02);
++	ret = regmap_write(lt9611uxd->regmap, 0xe0de, 0x02);
++	if (ret)
++		return ret;
+ 
+ 	count = 0;
+ 	do {
+-		regmap_read(lt9611uxd->regmap, 0xe0ae, &temp);
++		ret = regmap_read(lt9611uxd->regmap, 0xe0ae, &temp);
++		if (ret)
++			return ret;
+ 		usleep_range(1000, 2000);
+ 		count++;
+ 	} while (count < 100 && temp != 0x02);
+@@ -219,10 +237,8 @@ static int i2c_read_write_flow(struct lt9611uxd *lt9611uxd, u8 *params,
+ 	if (temp != 0x02)
+ 		return -ETIMEDOUT;
+ 
+-	regmap_bulk_read(lt9611uxd->regmap, LT9611UXD_RESP_REG_BASE,
+-			 return_buffer, return_count);
+-
+-	return 0;
++	return regmap_bulk_read(lt9611uxd->regmap, LT9611UXD_RESP_REG_BASE,
++				return_buffer, return_count);
+ }
+ 
+ static int lt9611uxd_prepare_firmware_data(struct lt9611uxd *lt9611uxd)
+@@ -517,37 +533,66 @@ static irqreturn_t lt9611uxd_irq_thread_handler(int irq, void *dev_id)
+ 	struct device *dev = lt9611uxd->dev;
+ 	int ret;
+ 	unsigned int irq_status;
++	bool was_connected, connected;
+ 	u8 cmd[5] = {0x52, 0x48, 0x31, 0x3a, 0x00};
+ 	u8 data[5];
+ 
+-	regmap_read(lt9611uxd->regmap, 0xe084, &irq_status);
++	/* The IRQ status and the MCU command registers share the I2C regmap. */
++	mutex_lock(&lt9611uxd->ocm_lock);
++	ret = regmap_read(lt9611uxd->regmap, 0xe084, &irq_status);
++	if (ret) {
++		dev_err(dev, "failed to read IRQ status: %d\n", ret);
++		goto out_unlock;
++	}
+ 	if (!(irq_status & BIT(0)))
+-		return IRQ_HANDLED;
++		goto out_unlock;
+ 
+-	mutex_lock(&lt9611uxd->ocm_lock);
++	/* Do not invalidate EDID based on the IRQ bit alone. The bridge can
++	 * signal an IRQ without the actual sink connection changing (e.g.
++	 * during a display pipeline shutdown).  Otherwise stopping Weston
++	 * can discard the last valid EDID and leave the connector modeless
++	 * if the subsequent DDC transaction fails.
++	 */
++	dev_dbg(dev, "HPD IRQ: irq_status=0x%02x\n", irq_status);
+ 
+-	ret = i2c_read_write_flow(lt9611uxd, cmd, 5, data, 5);
++	ret = i2c_read_write_flow(lt9611uxd, cmd, sizeof(cmd),
++				  data, sizeof(data));
+ 	if (ret) {
+-		dev_err(dev, "failed to read HPD status\n");
++		dev_err(dev, "failed to read HPD status: %d\n", ret);
+ 	} else {
+-		lt9611uxd->hdmi_connected = (data[4] == 0x02);
+-		dev_info(dev, "HDMI %s\n", lt9611uxd->hdmi_connected
+-			 ? "connected" : "disconnected");
++		was_connected = lt9611uxd->hdmi_connected;
++		connected = (data[4] == 0x02);
++		dev_dbg(dev,
++			"HPD IRQ: RH1 reply=%*ph, connected=%u, previous=%u\n",
++			(int)sizeof(data), data, connected, was_connected);
++		if (connected != was_connected) {
++			/* A verified unplug/replug invalidates the previous sink. */
++			memset(lt9611uxd->edid_cache_valid, 0,
++			       sizeof(lt9611uxd->edid_cache_valid));
++			lt9611uxd->hdmi_connected = connected;
++			lt9611uxd->audio_status = connected ?
++				connector_status_connected : connector_status_disconnected;
++			dev_info(dev, "HDMI %s\n", connected ?
++				 "connected" : "disconnected");
++			schedule_work(&lt9611uxd->work);
++		} else {
++			dev_dbg(dev,
++				"HPD IRQ: connection unchanged, keeping EDID cache\n");
++		}
+ 	}
+ 
+-	lt9611uxd->audio_status = lt9611uxd->hdmi_connected ?
+-			connector_status_connected :
+-			connector_status_disconnected;
+-
+-	schedule_work(&lt9611uxd->work);
+-
+-	/* clear interrupt */
+-	regmap_write(lt9611uxd->regmap, 0xe0df, irq_status & BIT(0));
++	/* Acknowledge the HPD IRQ even when the status query failed. */
++	ret = regmap_write(lt9611uxd->regmap, 0xe0df, irq_status & BIT(0));
++	if (ret)
++		dev_err(dev, "failed to assert HPD IRQ clear: %d\n", ret);
+ 	usleep_range(10000, 12000);
+-	regmap_write(lt9611uxd->regmap, 0xe0df, irq_status & (~BIT(0)));
++	ret = regmap_write(lt9611uxd->regmap, 0xe0df,
++			   irq_status & (~BIT(0)));
++	if (ret)
++		dev_err(dev, "failed to deassert HPD IRQ clear: %d\n", ret);
+ 
++out_unlock:
+ 	mutex_unlock(&lt9611uxd->ocm_lock);
+-
+ 	return IRQ_HANDLED;
+ }
+ 
+@@ -560,6 +605,14 @@ static void lt9611uxd_hpd_work(struct work_struct *work)
+ 	connected = lt9611uxd->hdmi_connected;
+ 	mutex_unlock(&lt9611uxd->ocm_lock);
+ 
++	/* Let the sink's DDC/EDID settle before DRM enumerates modes. */
++	if (connected) {
++		msleep(250);
++		mutex_lock(&lt9611uxd->ocm_lock);
++		connected = lt9611uxd->hdmi_connected;
++		mutex_unlock(&lt9611uxd->ocm_lock);
++	}
++
+ 	drm_bridge_hpd_notify(&lt9611uxd->bridge, connected ?
+ 			      connector_status_connected :
+ 			      connector_status_disconnected);
+@@ -757,12 +810,23 @@ static enum drm_connector_status lt9611uxd_bridge_detect(struct drm_bridge *brid
+ 
+ 	mutex_lock(&lt9611uxd->ocm_lock);
+ 	ret = i2c_read_write_flow(lt9611uxd, cmd, 5, data, 5);
+-	if (ret)
++	if (ret) {
+ 		dev_err(dev, "Failed to read HPD status (err=%d)\n", ret);
+-	else
+-		connected = (data[4] == 0x02);
+-
++		mutex_unlock(&lt9611uxd->ocm_lock);
++		return connector_status_unknown;
++	}
++	connected = (data[4] == 0x02);
++	dev_dbg(dev, "HPD detect: RH1 reply=%*ph, connected=%u, previous=%u\n",
++		(int)sizeof(data), data, connected, lt9611uxd->hdmi_connected);
++
++	/* Catch an actual status transition even when no IRQ was delivered. */
++	if (connected != lt9611uxd->hdmi_connected)
++		memset(lt9611uxd->edid_cache_valid, 0,
++		       sizeof(lt9611uxd->edid_cache_valid));
+ 	lt9611uxd->hdmi_connected = connected;
++	if (!connected)
++		memset(lt9611uxd->edid_cache_valid, 0,
++		       sizeof(lt9611uxd->edid_cache_valid));
+ 	if (connected)
+ 		lt9611uxd->audio_status = connector_status_connected;
+ 	else
+@@ -777,30 +841,87 @@ static enum drm_connector_status lt9611uxd_bridge_detect(struct drm_bridge *brid
+ static int lt9611uxd_get_edid_block(void *data, u8 *buf,
+ 				    unsigned int block, size_t len)
+ {
++	static const u8 edid_header[] = {
++		0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00
++	};
+ 	struct lt9611uxd *lt9611uxd = data;
+ 	struct device *dev = lt9611uxd->dev;
+ 	u8 cmd[5] = {0x52, 0x48, 0x33, 0x3a, 0x00};
+ 	u8 packet[37];
+-	int ret, i, offset = 0;
++	u8 raw_edid[128];
++	unsigned int checksum;
++	int ret = -EIO, i, attempt;
+ 
+-	if (len != 128)
++	if (len != sizeof(raw_edid))
+ 		return -EINVAL;
+ 
+-	for (i = 0; i < 4; i++) {
+-		cmd[4] = block * 4 + i;
+-		ret = i2c_read_write_flow(lt9611uxd, cmd, sizeof(cmd),
+-					  packet, sizeof(packet));
+-		if (ret) {
+-			dev_err(dev, "Failed to read EDID block %u packet %d\n",
+-				block, i);
+-			return ret;
++	/* DRM can reprobe repeatedly (modetest, sysfs, compositor).
++	 * Reuse a complete, checksum-valid EDID until a confirmed unplug.
++	 */
++	mutex_lock(&lt9611uxd->ocm_lock);
++	if (block < LT9611UXD_EDID_CACHE_BLOCKS &&
++	    lt9611uxd->hdmi_connected && lt9611uxd->edid_cache_valid[block]) {
++		memcpy(buf, lt9611uxd->edid_cache[block], sizeof(raw_edid));
++		mutex_unlock(&lt9611uxd->ocm_lock);
++		return 0;
++	}
++	mutex_unlock(&lt9611uxd->ocm_lock);
++
++	/* An HPD transition may precede the firmware's DDC/EDID update. */
++	for (attempt = 0; attempt < 3; attempt++) {
++		/* Serialize the complete four-packet EDID MCU transaction. */
++		mutex_lock(&lt9611uxd->ocm_lock);
++		ret = 0;
++		for (i = 0; i < 4; i++) {
++			cmd[4] = block * 4 + i;
++			ret = i2c_read_write_flow(lt9611uxd, cmd, sizeof(cmd),
++						  packet, sizeof(packet));
++			if (ret)
++				break;
++			memcpy(raw_edid + i * 32, packet + 5, 32);
++		}
++		mutex_unlock(&lt9611uxd->ocm_lock);
++
++		if (!ret) {
++			if (!memchr_inv(raw_edid, 0, sizeof(raw_edid))) {
++				dev_dbg(dev, "EDID block %u is all zeros (attempt %d)\n",
++					block, attempt + 1);
++				ret = -EIO;
++			} else if (block == 0 &&
++				   memcmp(raw_edid, edid_header, sizeof(edid_header))) {
++				dev_dbg(dev, "EDID block 0 has invalid header (attempt %d)\n",
++					attempt + 1);
++				ret = -EIO;
++			} else {
++				checksum = 0;
++				for (i = 0; i < 128; i++)
++					checksum += raw_edid[i];
++				if (checksum & 0xff) {
++					dev_dbg(dev, "EDID block %u has bad checksum (attempt %d)\n",
++						block, attempt + 1);
++					ret = -EIO;
++				} else {
++					mutex_lock(&lt9611uxd->ocm_lock);
++					if (block < LT9611UXD_EDID_CACHE_BLOCKS &&
++					    lt9611uxd->hdmi_connected) {
++						memcpy(lt9611uxd->edid_cache[block], raw_edid,
++						       sizeof(raw_edid));
++						lt9611uxd->edid_cache_valid[block] = true;
++					}
++					mutex_unlock(&lt9611uxd->ocm_lock);
++					memcpy(buf, raw_edid, sizeof(raw_edid));
++					return 0;
++				}
++			}
+ 		}
+ 
+-		memcpy(buf + offset, &packet[5], 32);
+-		offset += 32;
++		if (attempt < 2)
++			msleep(100);
+ 	}
+ 
+-	return 0;
++	dev_err_ratelimited(dev, "EDID block %u read failed after retries: %d\n",
++			    block, ret);
++	return ret;
+ }
+ 
+ static const struct drm_edid *lt9611uxd_bridge_edid_read(struct drm_bridge *bridge,

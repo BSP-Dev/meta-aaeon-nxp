@@ -1,0 +1,342 @@
+Upstream-Status: Pending
+
+diff --git a/drivers/gpu/drm/bridge/imx/imx-ldb-helper.c b/drivers/gpu/drm/bridge/imx/imx-ldb-helper.c
+--- a/drivers/gpu/drm/bridge/imx/imx-ldb-helper.c
++++ b/drivers/gpu/drm/bridge/imx/imx-ldb-helper.c
+@@ -30,6 +30,18 @@ bool ldb_channel_is_split_link(struct ldb_channel *ldb_ch)
+ }
+ EXPORT_SYMBOL_GPL(ldb_channel_is_split_link);
+ 
++bool ldb_channel_is_clone_link(struct ldb_channel *ldb_ch)
++{
++	return ldb_ch->link_type == LDB_CH_DUAL_LINK_CLONE;
++}
++EXPORT_SYMBOL_GPL(ldb_channel_is_clone_link);
++
++bool ldb_channel_is_interleaver_link(struct ldb_channel *ldb_ch)
++{
++	return ldb_ch->link_type == LDB_CH_DUAL_LINK_INTERLEAVER;
++}
++EXPORT_SYMBOL_GPL(ldb_channel_is_interleaver_link);
++
+ int ldb_bridge_atomic_check_helper(struct drm_bridge *bridge,
+ 				   struct drm_bridge_state *bridge_state,
+ 				   struct drm_crtc_state *crtc_state,
+@@ -51,28 +63,29 @@ void ldb_bridge_mode_set_helper(struct drm_bridge *bridge,
+ 	struct ldb_channel *ldb_ch = bridge->driver_private;
+ 	struct ldb *ldb = ldb_ch->ldb;
+ 	bool is_split = ldb_channel_is_split_link(ldb_ch);
++	bool is_interleaver = ldb_channel_is_interleaver_link(ldb_ch);
++	bool is_clone = ldb_channel_is_clone_link(ldb_ch);
+ 
+-	if (is_split)
++	if (is_split || is_interleaver)
+ 		ldb->ldb_ctrl |= LDB_SPLIT_MODE_EN;
+-
+ 	switch (ldb_ch->out_bus_format) {
+ 	case MEDIA_BUS_FMT_RGB666_1X7X3_SPWG:
+ 		break;
+ 	case MEDIA_BUS_FMT_RGB888_1X7X4_SPWG:
+-		if (ldb_ch->chno == 0 || is_split)
++		if (ldb_ch->chno == 0 || is_split || is_interleaver || is_clone)
+ 			ldb->ldb_ctrl |= LDB_DATA_WIDTH_CH0_24;
+-		if (ldb_ch->chno == 1 || is_split)
++		if (ldb_ch->chno == 1 || is_split || is_interleaver || is_clone)
+ 			ldb->ldb_ctrl |= LDB_DATA_WIDTH_CH1_24;
+ 		break;
+ 	case MEDIA_BUS_FMT_RGB888_1X7X4_JEIDA:
+-		if (ldb_ch->chno == 0 || is_split)
++		if (ldb_ch->chno == 0 || is_split || is_interleaver || is_clone)
+ 			ldb->ldb_ctrl |= LDB_DATA_WIDTH_CH0_24 |
+ 					 LDB_BIT_MAP_CH0_JEIDA;
+-		if (ldb_ch->chno == 1 || is_split)
++		if (ldb_ch->chno == 1 || is_split || is_interleaver || is_clone)
+ 			ldb->ldb_ctrl |= LDB_DATA_WIDTH_CH1_24 |
+ 					 LDB_BIT_MAP_CH1_JEIDA;
+ 		break;
+ 	}
+ }
+ EXPORT_SYMBOL_GPL(ldb_bridge_mode_set_helper);
+ 
+@@ -94,10 +107,12 @@ void ldb_bridge_disable_helper(struct drm_bridge *bridge)
+ 	struct ldb_channel *ldb_ch = bridge->driver_private;
+ 	struct ldb *ldb = ldb_ch->ldb;
+ 	bool is_split = ldb_channel_is_split_link(ldb_ch);
++	bool is_interleaver = ldb_channel_is_interleaver_link(ldb_ch);
++	bool is_clone = ldb_channel_is_clone_link(ldb_ch);
+ 
+-	if (ldb_ch->chno == 0 || is_split)
++	if (ldb_ch->chno == 0 || is_split || is_interleaver || is_clone)
+ 		ldb->ldb_ctrl &= ~LDB_CH0_MODE_EN_MASK;
+-	if (ldb_ch->chno == 1 || is_split)
++	if (ldb_ch->chno == 1 || is_split || is_interleaver || is_clone)
+ 		ldb->ldb_ctrl &= ~LDB_CH1_MODE_EN_MASK;
+ 
+ 	regmap_write(ldb->regmap, ldb->ctrl_reg, ldb->ldb_ctrl);
+diff --git a/drivers/gpu/drm/bridge/imx/imx-ldb-helper.h b/drivers/gpu/drm/bridge/imx/imx-ldb-helper.h
+index de187e326999..c05847da0e63 100644
+--- a/drivers/gpu/drm/bridge/imx/imx-ldb-helper.h
++++ b/drivers/gpu/drm/bridge/imx/imx-ldb-helper.h
+@@ -38,6 +38,8 @@ enum ldb_channel_link_type {
+ 	LDB_CH_SINGLE_LINK,
+ 	LDB_CH_DUAL_LINK_EVEN_ODD_PIXELS,
+ 	LDB_CH_DUAL_LINK_ODD_EVEN_PIXELS,
++	LDB_CH_DUAL_LINK_CLONE,
++	LDB_CH_DUAL_LINK_INTERLEAVER,
+ };
+ 
+ struct ldb;
+@@ -67,6 +69,8 @@ struct ldb {
+ 
+ bool ldb_channel_is_single_link(struct ldb_channel *ldb_ch);
+ bool ldb_channel_is_split_link(struct ldb_channel *ldb_ch);
++bool ldb_channel_is_clone_link(struct ldb_channel *ldb_ch);
++bool ldb_channel_is_interleaver_link(struct ldb_channel *ldb_ch);
+ 
+ int ldb_bridge_atomic_check_helper(struct drm_bridge *bridge,
+ 				   struct drm_bridge_state *bridge_state,
+diff --git a/drivers/gpu/drm/bridge/imx/imx95-ldb.c b/drivers/gpu/drm/bridge/imx/imx95-ldb.c
+index f1c2ffe2b21d..fda69137fdcc 100644
+--- a/drivers/gpu/drm/bridge/imx/imx95-ldb.c
++++ b/drivers/gpu/drm/bridge/imx/imx95-ldb.c
+@@ -78,6 +78,8 @@ imx95_ldb_bridge_mode_set(struct drm_bridge *bridge,
+ 	struct device *dev = imx95_ldb->dev;
+ 	unsigned long ch_clk, ldb_pll_clk;
+ 	bool is_split = ldb_channel_is_split_link(ldb_ch);
++	bool is_interleaver = ldb_channel_is_interleaver_link(ldb_ch);
++	bool is_clone = ldb_channel_is_clone_link(ldb_ch);
+ 	int ret;
+ 
+ 	ret = pm_runtime_resume_and_get(dev);
+@@ -89,9 +91,10 @@ imx95_ldb_bridge_mode_set(struct drm_bridge *bridge,
+ 		dev_err(dev, "failed to initialize PHY: %d\n", ret);
+ 
+ 	ldb_pll_clk = adjusted_mode->clock * 1000 * 7;
+-	ch_clk = ldb_pll_clk / (is_split ? 2 : 1);
++	ch_clk = ldb_pll_clk / ((is_split || is_clone || is_interleaver) ? 2 : 1);
+ 
+-	if (ldb->available_ch_cnt == 1 || (ldb->available_ch_cnt == 2 && is_split)) {
++	if (ldb->available_ch_cnt == 1 ||
++	    (ldb->available_ch_cnt == 2 && (is_split || is_clone || is_interleaver))) {
+ 		/* set LDB PLL clock rate */
+ 		ret = clk_set_rate(imx95_ldb->clk_ldb_pll, ldb_pll_clk);
+ 		if (ret)
+@@ -103,7 +106,7 @@ imx95_ldb_bridge_mode_set(struct drm_bridge *bridge,
+ 			dev_err(dev, "failed to set serializer clock rate: %d\n", ret);
+ 	}
+ 
+-	if (is_split) {
++	if (is_split || is_interleaver || is_clone) {
+ 		imx95_ldb_ch = imx95_ldb->channel[imx95_ldb->active_chno ^ 1];
+ 		ret = phy_init(imx95_ldb_ch->phy);
+ 		if (ret < 0)
+@@ -112,7 +115,7 @@ imx95_ldb_bridge_mode_set(struct drm_bridge *bridge,
+ 
+ 	ldb->ldb_ctrl |= LDB_VSYNC_ADJ_EN;
+ 
+-	if (ldb_ch->chno == 0 || is_split) {
++	if (ldb_ch->chno == 0 || is_split || is_interleaver || is_clone) {
+ 		if (adjusted_mode->flags & DRM_MODE_FLAG_NVSYNC)
+ 			ldb->ldb_ctrl |= LDB_DI0_VS_POL_ACT_LOW;
+ 		else if (adjusted_mode->flags & DRM_MODE_FLAG_PVSYNC)
+@@ -123,7 +126,7 @@ imx95_ldb_bridge_mode_set(struct drm_bridge *bridge,
+ 		else if (adjusted_mode->flags & DRM_MODE_FLAG_PHSYNC)
+ 			ldb->ldb_ctrl &= ~LDB_DI0_HS_POL_ACT_LOW;
+ 	}
+-	if (ldb_ch->chno == 1 || is_split) {
++	if (ldb_ch->chno == 1 || is_split || is_interleaver || is_clone) {
+ 		if (adjusted_mode->flags & DRM_MODE_FLAG_NVSYNC)
+ 			ldb->ldb_ctrl |= LDB_DI1_VS_POL_ACT_LOW;
+ 		else if (adjusted_mode->flags & DRM_MODE_FLAG_PVSYNC)
+@@ -148,26 +151,28 @@ static void imx95_ldb_bridge_atomic_enable(struct drm_bridge *bridge,
+ 	struct imx95_ldb *imx95_ldb = base_to_imx95_ldb(ldb);
+ 	struct device *dev = imx95_ldb->dev;
+ 	bool is_split = ldb_channel_is_split_link(ldb_ch);
++	bool is_interleaver = ldb_channel_is_interleaver_link(ldb_ch);
++	bool is_clone = ldb_channel_is_clone_link(ldb_ch);
+ 	int ret;
+ 
+ 	clk_prepare_enable(imx95_ldb->clk_ch[ldb_ch->chno]);
+ 	clk_prepare_enable(imx95_ldb->clk_di[ldb_ch->chno]);
+-	if (is_split) {
++	if (is_split || is_interleaver || is_clone) {
+ 		clk_prepare_enable(imx95_ldb->clk_ch[ldb_ch->chno ^ 1]);
+ 		clk_prepare_enable(imx95_ldb->clk_di[ldb_ch->chno ^ 1]);
+ 	}
+ 
+-	if (ldb_ch->chno == 0 || is_split) {
++	if (ldb_ch->chno == 0 || is_split || is_interleaver || is_clone) {
+ 		ldb->ldb_ctrl &= ~LDB_CH0_MODE_EN_MASK;
+ 		ldb->ldb_ctrl |= LDB_CH0_MODE_EN_TO_DI0;
+ 	}
+-	if (ldb_ch->chno == 1 || is_split) {
++	if (ldb_ch->chno == 1 || is_split || is_interleaver || is_clone) {
+ 		ldb->ldb_ctrl &= ~LDB_CH1_MODE_EN_MASK;
+-		ldb->ldb_ctrl |= is_split ?
++		ldb->ldb_ctrl |= (is_split || is_interleaver || is_clone) ?
+ 			       LDB_CH1_MODE_EN_TO_DI0 : LDB_CH1_MODE_EN_TO_DI1;
+ 	}
+ 
+-	if (is_split) {
++	if (is_split || is_interleaver || is_clone) {
+ 		ret = phy_power_on(imx95_ldb->channel[0]->phy);
+ 		if (ret)
+ 			dev_err(dev,
+@@ -196,12 +201,15 @@ static void imx95_ldb_bridge_atomic_disable(struct drm_bridge *bridge,
+ 	struct imx95_ldb *imx95_ldb = base_to_imx95_ldb(ldb);
+ 	struct device *dev = imx95_ldb->dev;
+ 	bool is_split = ldb_channel_is_split_link(ldb_ch);
++	bool is_interleaver = ldb_channel_is_interleaver_link(ldb_ch);
++	bool is_clone = ldb_channel_is_clone_link(ldb_ch);
+ 	int ret;
+ 
+ 	ldb_bridge_disable_helper(bridge);
+ 
+-	if (is_split) {
++	if (is_split || is_clone || is_interleaver) {
+ 		ret = phy_power_off(imx95_ldb->channel[0]->phy);
++
+ 		if (ret)
+ 			dev_err(dev,
+ 				"failed to power off channel0 PHY: %d\n", ret);
+@@ -215,7 +223,7 @@ static void imx95_ldb_bridge_atomic_disable(struct drm_bridge *bridge,
+ 			dev_err(dev, "failed to power off PHY: %d\n", ret);
+ 	}
+ 
+-	if (is_split) {
++	if (is_split || is_interleaver || is_clone) {
+ 		clk_disable_unprepare(imx95_ldb->clk_di[ldb_ch->chno ^ 1]);
+ 		clk_disable_unprepare(imx95_ldb->clk_ch[ldb_ch->chno ^ 1]);
+ 	}
+@@ -322,18 +330,21 @@ imx95_ldb_bridge_mode_valid(struct drm_bridge *bridge,
+ 	struct ldb *ldb = ldb_ch->ldb;
+ 	struct imx95_ldb *imx95_ldb = base_to_imx95_ldb(ldb);
+ 	bool is_single = ldb_channel_is_single_link(ldb_ch);
++	bool is_clone = ldb_channel_is_clone_link(ldb_ch);
+ 
+ 	if (mode->clock > 330000)
+ 		return MODE_CLOCK_HIGH;
+ 
+-	if (mode->clock > 165000 && is_single)
++	if (mode->clock > 165000 && (is_single || is_clone))
+ 		return MODE_CLOCK_HIGH;
+ 
+ 	if (imx95_ldb->clk_ch[ldb_ch->chno]) {
+ 		unsigned long ldb_pll_rate = mode->clock * 7000;
+ 		bool is_split = ldb_channel_is_split_link(ldb_ch);
++		bool is_interleaver = ldb_channel_is_interleaver_link(ldb_ch);
+ 
+-		if (ldb->available_ch_cnt == 2 && !is_split) {
++		if (ldb->available_ch_cnt == 2 && !is_split &&
++		    !is_clone && !is_interleaver) {
+ 			unsigned long clk_ch_rate;
+ 
+ 			/*
+@@ -347,9 +358,8 @@ imx95_ldb_bridge_mode_valid(struct drm_bridge *bridge,
+ 				return MODE_CLOCK_RANGE;
+ 		} else {
+ 			unsigned long rounded_rate;
+-
+ 			/*
+-			 * Note: clk_round_rate always returns the requested rate for
++			 * Note: clk_round_rate always returns the requested rate for l
+ 			 * SCMI based clock frameworks.
+ 			 */
+ 			rounded_rate = clk_round_rate(imx95_ldb->clk_ldb_pll,
+@@ -404,6 +414,7 @@ static int imx95_ldb_get_phy(struct imx95_ldb *imx95_ldb)
+ static int imx95_ldb_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
++	struct device_node *np = dev->of_node;
+ 	struct imx95_ldb *imx95_ldb;
+ 	struct imx95_ldb_channel *imx95_ldb_ch;
+ 	struct ldb *ldb;
+@@ -411,6 +422,8 @@ static int imx95_ldb_probe(struct platform_device *pdev)
+ 	struct device_node *port1, *port2;
+ 	int pixel_order;
+ 	int ret, i;
++	bool is_clone = false;
++	bool is_interleaver = false;
+ 
+ 	imx95_ldb = devm_kzalloc(dev, sizeof(*imx95_ldb), GFP_KERNEL);
+ 	if (!imx95_ldb)
+@@ -465,37 +478,49 @@ static int imx95_ldb_probe(struct platform_device *pdev)
+ 	}
+ 
+ 	if (ldb->available_ch_cnt == 2) {
+-		port1 = of_graph_get_port_by_id(ldb->channel[0]->np, 1);
+-		port2 = of_graph_get_port_by_id(ldb->channel[1]->np, 1);
+-		pixel_order =
+-			drm_of_lvds_get_dual_link_pixel_order(port1, port2);
+-		of_node_put(port1);
+-		of_node_put(port2);
+-
+-		if (pixel_order == DRM_LVDS_DUAL_LINK_ODD_EVEN_PIXELS) {
+-			imx95_ldb->active_chno = 0;
+-			imx95_ldb_ch = imx95_ldb->channel[0];
+-			ldb_ch = &imx95_ldb_ch->base;
+-			ldb_ch->link_type = LDB_CH_DUAL_LINK_ODD_EVEN_PIXELS;
+-		} else if (pixel_order == -EINVAL) {
+-			/*
+-			 * We have to assume that we have 2 single links here because
+-			 * drm_of_lvds_get_dual_link_pixel_order returns -EINVAL for
+-			 * a non dual link configuration.
+-			 */
+-			for (i = 0; i < MAX_LDB_CHAN_NUM; i++) {
+-				imx95_ldb_ch = imx95_ldb->channel[i];
+-				ldb_ch = &imx95_ldb_ch->base;
+-				ldb_ch->link_type = LDB_CH_SINGLE_LINK;
+-			}
++		is_clone = of_property_read_bool(np, "fsl,clone-mode");
++		is_interleaver = of_property_read_bool(np, "fsl,interleaver-mode");
++
++		imx95_ldb->active_chno = 0;
++		imx95_ldb_ch = imx95_ldb->channel[0];
++		ldb_ch = &imx95_ldb_ch->base;
++
++		if (is_clone) {
++			ldb_ch->link_type = LDB_CH_DUAL_LINK_CLONE;
++		} else if (is_interleaver) {
++			ldb_ch->link_type = LDB_CH_DUAL_LINK_INTERLEAVER;
+ 		} else {
+-			/*
+-			 * Handle case when drm_of_lvds_get_dual_link_pixel_order
+-			 * returns DRM_LVDS_DUAL_LINK_EVEN_ODD_PIXELS, -EPIPE or anything else
+-			 */
+-			dev_err(dev,
+-				"unsupported dual link pixel order: %d\n", pixel_order);
+-			return -EINVAL;
++			port1 = of_graph_get_port_by_id(ldb->channel[0]->np, 1);
++			port2 = of_graph_get_port_by_id(ldb->channel[1]->np, 1);
++			pixel_order =
++				drm_of_lvds_get_dual_link_pixel_order(port1, port2);
++			of_node_put(port1);
++			of_node_put(port2);
++
++			if (pixel_order == DRM_LVDS_DUAL_LINK_ODD_EVEN_PIXELS) {
++				ldb_ch->link_type = LDB_CH_DUAL_LINK_ODD_EVEN_PIXELS;
++			} else if (pixel_order == -EINVAL) {
++				/*
++				 * We have to assume that we have 2 single links here
++				 * because drm_of_lvds_get_dual_link_pixel_order returns
++				 * -EINVAL for a non dual link configuration.
++				 */
++				for (i = 0; i < MAX_LDB_CHAN_NUM; i++) {
++					imx95_ldb_ch = imx95_ldb->channel[i];
++					ldb_ch = &imx95_ldb_ch->base;
++					ldb_ch->link_type = LDB_CH_SINGLE_LINK;
++				}
++			} else {
++				/*
++				 * Handle case when
++				 * drm_of_lvds_get_dual_link_pixel_order returns
++				 * DRM_LVDS_DUAL_LINK_EVEN_ODD_PIXELS, -EPIPE or anything
++				 * else
++				 */
++				dev_err(dev,
++					"unsupported dual link pixel order: %d\n", pixel_order);
++				return -EINVAL;
++			}
+ 		}
+ 	} else {
+ 		for (i = 0; i < MAX_LDB_CHAN_NUM; i++) {

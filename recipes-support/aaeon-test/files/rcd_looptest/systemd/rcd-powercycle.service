@@ -1,0 +1,18 @@
+[Unit]
+Description=RCD power cycle peripheral test
+After=local-fs.target network.target
+RequiresMountsFor=/var/lib/rcd-powercycle @RCD_ROOT@
+
+[Service]
+Type=simple
+WorkingDirectory=@RCD_ROOT@/test_scripts
+ExecStart=/bin/bash @RCD_ROOT@/test_scripts/powercycle-test.sh run
+TimeoutStopSec=15s
+KillMode=control-group
+Restart=no
+Environment=TERM=dumb
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+#include "imx95-15x15-evk-ucom-imx95.dts"
+
+/* HDMI-only: keep PL1 -> MIPI DSI -> LT9611UXD and HDMI audio. */
+/ {
+    model = "AAEON uCOM-IMX95 (HDMI only)";
+    /delete-node/ sound-tlv320-codc;
+    /delete-node/ panel-g156hce-lvds;
+    /delete-node/ backlight-g156hce;
+    /delete-node/ regulator-lvds-vdden;
+};
+
+/* Remove both ends of the unused LVDS display graph. */
+/delete-node/ &display_pixel_link0_to_ldb_ch0;
+/delete-node/ &ldb_ch0_to_display_pixel_link0;
+/delete-node/ &lvds0_out;
+/delete-node/ &lvds1_out;
+
+&ldb {
+    status = "disabled";
+    /delete-property/ assigned-clocks;
+    /delete-property/ assigned-clock-rates;
+    channel@0 { status = "disabled"; };
+    channel@1 { status = "disabled"; };
+};
+
+&ldb0_phy { status = "disabled"; };
+&ldb1_phy { status = "disabled"; };
+
+&pixel_interleaver {
+    channel@0 { status = "disabled"; };
+    channel@1 { status = "okay"; };
+};
+
+/* Remove the codec rather than leaving a reset consumer. */
+/delete-node/ &tlv320aic3106;
+/delete-node/ &pinctrl_tlv320_rst;
+
+&sai1 { status = "disabled"; };
+
+/* fsl,pins is replaced as a whole, not appended. */
+&pinctrl_gpios {
+    fsl,pins = <
+        IMX95_PAD_GPIO_IO18__GPIO2_IO_BIT18     0x51e
+        IMX95_PAD_GPIO_IO19__GPIO2_IO_BIT19     0x51e
+        IMX95_PAD_GPIO_IO20__GPIO2_IO_BIT20     0x51e
+        IMX95_PAD_GPIO_IO28__GPIO2_IO_BIT28     0x51e
+        IMX95_PAD_GPIO_IO29__GPIO2_IO_BIT29     0x51e
+        IMX95_PAD_GPIO_IO30__GPIO2_IO_BIT30     0x51e
+        IMX95_PAD_GPIO_IO31__GPIO2_IO_BIT31     0x51e
+        IMX95_PAD_XSPI1_DATA4__GPIO5_IO_BIT4    0x51e
+        IMX95_PAD_GPIO_IO33__GPIO5_IO_BIT13     0x51e
+        IMX95_PAD_GPIO_IO34__GPIO5_IO_BIT14     0x51e
+        IMX95_PAD_XSPI1_DQS__GPIO5_IO_BIT8      0x51e
+    >;
+};
+
+/* Apply the GPIO mux state; no gpio-hog requests a GPIO line. */
+&scmi_iomuxc {
+    pinctrl-names = "default";
+    pinctrl-0 = <&pinctrl_gpios>;
+};

@@ -1,0 +1,123 @@
+{
+  "Version": "v1.0",
+  "Machine": "SRG-IMX8P A0.1",
+  "DB": {
+    "Option": "n",
+    "Time": 7200
+  },
+  "Flash": {
+    "Option": "n",
+    "Image": ""
+  },
+  "Order": [
+    "CPU",
+    "RAM",
+    "SDCARD",
+    "EMMC",
+    "LAN",
+    "RTC",
+    "USB",
+    "CAN",
+    "PCIE"
+  ],
+  "Test_items": {
+    "CPU": 0,
+    "RAM": 0,
+    "SDCARD": "/dev/mmcblk1",
+    "EMMC": "/dev/mmcblk2",
+    "LAN": 3,
+    "RTC": 0,
+    "USB": {
+      "U2": 2,
+      "speed_u2": 10,
+      "U3": 2,
+      "speed_u3": 100
+    },
+    "HDMI": "1080p",
+    "UART": {
+      "devices": [
+        {
+          "name": "/dev/ttymxc0",
+          "interface": "switchable",
+          "support_f81439": "n"
+        },
+        {
+          "name": "/dev/ttymxc2",
+          "interface": "switchable",
+          "support_f81439": "n"
+        }
+      ],
+      "test": [
+        {
+          "dev1": "/dev/ttymxc0",
+          "dev2": "/dev/ttymxc2",
+          "mode": "232",
+          "wires": 2,
+          "mode_gpio": {
+            "gpiochip2 21": 0,
+            "gpiochip2 22": 1,
+            "gpiochip2 23": 0,
+            "gpiochip0 12": 1
+          }
+        },
+        {
+          "dev1": "/dev/ttymxc0",
+          "dev2": "/dev/ttymxc2",
+          "mode": "422",
+          "wires": 4,
+          "mode_gpio": {
+            "gpiochip2 21": 0,
+            "gpiochip2 22": 0,
+            "gpiochip2 23": 0,
+            "gpiochip0 12": 0
+          }
+        }
+      ]
+    },
+    "MiniCard": "auto",
+    "CAN": 0,
+    "PCIE": 0,
+    "TPM": 0,
+    "GPIO": [
+      "gpio0 28",
+      "gpio3 8",
+      "gpio0 20",
+      "gpio3 14",
+      "gpio0 29",
+      "gpio0 31",
+      "gpio0 18",
+      "gpio3 4",
+      "gpio0 19",
+      "gpio3 13"
+    ],
+    "LED": {
+      "controller": "m0cli"
+    }
+  },
+  "EEPROM": "smarcCfg",
+  "Stress": {
+    "CPU": true,
+    "RAM": true,
+    "Duration": 600,
+    "RAM_Percent": 60,
+    "CPU_Workers": 0,
+    "Sample_Interval": 2,
+    "Duration_Unit": "minute"
+  },
+  "OnOff": {
+    "Mode": "poweroff",
+    "Cycles": 0,
+    "Boot_Settle": 15,
+    "Shutdown_Delay": 30,
+    "Timeout": 300,
+    "Stop_On_Fail": false,
+    "Items": [
+      "SDCARD",
+      "EMMC",
+      "LAN",
+      "RTC",
+      "USB",
+      "PCIE"
+    ]
+  }
+}

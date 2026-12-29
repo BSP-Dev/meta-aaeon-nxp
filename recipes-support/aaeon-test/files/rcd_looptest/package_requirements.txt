@@ -1,0 +1,41 @@
+# Debian/Ubuntu package names only; Yocto uses verify-rcd.sh and BSP packages.
+bash
+python3
+python3-gi
+gir1.2-gtk-3.0
+python3-serial
+sysbench
+jq
+ethtool
+can-utils
+gpiod
+libdrm-tests
+iperf3
+pciutils
+tpm2-tools
+gzip
+xz-utils
+gdisk
+util-linux
+mount
+ncurses-bin
+alsa-utils
+fio
+bc
+coreutils
+findutils
+gawk
+iproute2
+iputils-ping
+procps
+sed
+usbutils
+systemd
+# Stress engine; GUI uses Python standard library for telemetry
+stress-ng
+# Legacy auto_DB_flash_emmc.sh invokes sudo; keep original factory workflow available
+sudo
+# Archive extraction / full update workflow
+unzip
+# Explicit GNU grep for scripts
+grep
